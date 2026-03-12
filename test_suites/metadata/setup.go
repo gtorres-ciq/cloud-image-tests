@@ -54,6 +54,14 @@ var scripts embed.FS
 func TestSetup(t *imagetest.TestWorkflow) error {
 	isWindows := utils.HasFeature(t.Image, "WINDOWS")
 
+	// Script tests are incompatible with custom startup scripts because the
+	// custom script replaces the metadata entries the tests depend on.
+	if t.HasCustomStartupScript() {
+		t.SkipTests("custom startup script replaces the startup-script metadata that these tests depend on",
+			"TestShutdownScripts", "TestShutdownURLScripts", "TestShutdownScriptsFailed",
+			"TestStartupScripts", "TestStartupScriptsFailed", "TestDaemonScripts")
+	}
+
 	if err := setupBootVM(t, isWindows); err != nil {
 		return err
 	}
@@ -71,7 +79,7 @@ func readScript(scriptPath string) (string, error) {
 	return string(b), nil
 }
 
-func bootTestList(isWindows, isComputeStaging bool) string {
+func bootTestList(isWindows, isComputeStaging, customStartupScript bool) string {
 	tests := "TestTokenFetch|TestGetMetaDataUsingIP"
 	if !isComputeStaging {
 		// Skip TestMetaDataResponseHeaders in staging until MDS issue is resolved.
@@ -79,7 +87,10 @@ func bootTestList(isWindows, isComputeStaging bool) string {
 		// TODO(b/431975346): Re-enable test once MDS issue is resolved.
 		tests += "|TestMetaDataResponseHeaders"
 	}
-	tests += "|TestStartupScripts|TestDaemonScripts"
+	if !customStartupScript {
+		// Script tests are skipped when a custom startup script is in use; see TestSetup.
+		tests += "|TestStartupScripts|TestDaemonScripts"
+	}
 	if isWindows {
 		tests += "|TestSysprepSpecialize"
 	}
@@ -116,7 +127,8 @@ func createRebootTestVM(t *imagetest.TestWorkflow, name string) (*imagetest.Test
 }
 
 func setupBootVM(t *imagetest.TestWorkflow, isWindows bool) error {
-	tests := bootTestList(isWindows, t.IsComputeStaging())
+	customStartupScript := t.HasCustomStartupScript()
+	tests := bootTestList(isWindows, t.IsComputeStaging(), customStartupScript)
 	if !t.ShouldRunTests(tests) {
 		return nil
 	}
@@ -128,13 +140,15 @@ func setupBootVM(t *imagetest.TestWorkflow, isWindows bool) error {
 	vm.AddMetadata("enable-guest-attributes", "TRUE")
 
 	if isWindows {
-		daemonScript, err := readScript(daemonScriptWindowsURL)
-		if err != nil {
-			return err
+		if !customStartupScript {
+			daemonScript, err := readScript(daemonScriptWindowsURL)
+			if err != nil {
+				return err
+			}
+			vm.SetWindowsStartupScript(fmt.Sprintf(ps1Cmd, "startup-ps1") + "\n" + daemonScript)
+			vm.AddMetadata("windows-startup-script-cmd", fmt.Sprintf(cmdCmd, "startup-cmd"))
+			vm.AddMetadata("windows-startup-script-bat", fmt.Sprintf(batCmd, "startup-bat"))
 		}
-		vm.SetWindowsStartupScript(fmt.Sprintf(ps1Cmd, "startup-ps1") + "\n" + daemonScript)
-		vm.AddMetadata("windows-startup-script-cmd", fmt.Sprintf(cmdCmd, "startup-cmd"))
-		vm.AddMetadata("windows-startup-script-bat", fmt.Sprintf(batCmd, "startup-bat"))
 
 		sysprepPS1 := fmt.Sprintf(ps1Cmd, "sysprep-ps1")
 		if t.IsComputeStaging() {
@@ -147,7 +161,7 @@ func setupBootVM(t *imagetest.TestWorkflow, isWindows bool) error {
 		if err := vm.SetWindowsSysprepScriptURL(fmt.Sprintf(ps1Cmd, "sysprep-url")); err != nil {
 			return err
 		}
-	} else {
+	} else if !customStartupScript {
 		startupScript, err := readScript(startupScriptLinuxURL)
 		if err != nil {
 			return err
@@ -164,6 +178,12 @@ func setupBootVM(t *imagetest.TestWorkflow, isWindows bool) error {
 }
 
 func setupShutdownVM(t *imagetest.TestWorkflow, isWindows bool) error {
+	// Script tests are skipped when a custom startup script is in use
+	// (see TestSetup); don't spin up a VM for them.
+	if t.HasCustomStartupScript() {
+		return nil
+	}
+
 	tests := shutdownTestList(isWindows)
 	if !t.ShouldRunTests(tests) {
 		return nil
@@ -204,6 +224,12 @@ func setupShutdownVM(t *imagetest.TestWorkflow, isWindows bool) error {
 }
 
 func setupShutdownFailedVM(t *imagetest.TestWorkflow, isWindows bool) error {
+	// Script tests are skipped when a custom startup script is in use
+	// (see TestSetup); don't spin up a VM for them.
+	if t.HasCustomStartupScript() {
+		return nil
+	}
+
 	const tests = "TestShutdownScriptsFailed"
 	if !t.ShouldRunTests(tests) {
 		return nil
