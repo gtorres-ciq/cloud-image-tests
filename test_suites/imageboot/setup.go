@@ -60,9 +60,23 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 	}
 	vm.RunTests("^(TestGuestBoot|TestGuestReboot|TestBootTime)$")
 
-	vm2, err := t.CreateTestVM("guestreboot")
-	if err != nil {
-		return err
+	if !t.TestsExcluded("TestGuestBoot", "TestGuestReboot") {
+		vm, err := t.CreateTestVM("boot")
+		if err != nil {
+			return err
+		}
+		if err := vm.Reboot(); err != nil {
+			return err
+		}
+		vm.RunTests("TestGuestBoot|TestGuestReboot$")
+	}
+
+	if !t.TestsExcluded("TestGuestRebootOnHost") {
+		vm2, err := t.CreateTestVM("guestreboot")
+		if err != nil {
+			return err
+		}
+		vm2.RunTests("TestGuestRebootOnHost")
 	}
 	if supportsSecureBoot(t.Image) {
 		// TestGuestRebootOnHost reboots on Boot 1; Boot 2 checks both the reboot
@@ -71,6 +85,31 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 		vm2.RunTests("^(TestGuestRebootOnHost|TestGuestSecureBoot)$")
 	} else {
 		vm2.RunTests("^TestGuestRebootOnHost$")
+	}
+
+	if !t.TestsExcluded("TestBootTime") {
+		vm3, err := t.CreateTestVM("boottime")
+		if err != nil {
+			return err
+		}
+		vm3.RunTests("TestBootTime")
+	}
+
+	for _, r := range sbUnsupported {
+		if r.MatchString(t.Image.Name) {
+			return nil
+		}
+	}
+	if !utils.HasFeature(t.Image, "UEFI_COMPATIBLE") {
+		return nil
+	}
+	if !t.TestsExcluded("TestGuestSecureBoot") {
+		vm4, err := t.CreateTestVM("secureboot")
+		if err != nil {
+			return err
+		}
+		vm4.EnableSecureBoot()
+		vm4.RunTests("TestGuestSecureBoot")
 	}
 	return nil
 }
