@@ -35,7 +35,7 @@ var sbUnsupported = []*regexp.Regexp{
 	regexp.MustCompile("rhel-10-2.*gvnic-baremetal"),     // OOT driver incompatible with Secure Boot policies
 	regexp.MustCompile("rhel-10-2.*oot-gve"),             // gVNIC BareMetal duplicate with different name
 	regexp.MustCompile("rhel-9-[024]-eus.*arm64"),        // RHEL 9.0-9.4 EUS never got an MSFT-signed ARM64 shim
-	regexp.MustCompile("^rocky-linux-10-optimized-gcp-oot-gve(-v.*)?$"), // OOT driver incompatible with Secure Boot policies
+	regexp.MustCompile("rocky-linux.*oot-gve"),           // Rocky OOT drivers are incompatible with Secure Boot policies
 	// Temporary exceptions
 	// Waiting on MSFT signed shims:
 	regexp.MustCompile("rhel-8.*arm64"),
