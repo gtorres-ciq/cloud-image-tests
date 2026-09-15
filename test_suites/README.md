@@ -140,6 +140,11 @@ Validate that creating a partition on an NVMe Local SSD generates the expected `
 #### TestLSSDGoogleNVMeIDNaming / TestBareMetalLSSDVendorExtensionNaming / TestBareMetalLSSDSerialOrderingNaming
 Validate `google_nvme_id` output directly against attached NVMe Local SSD devices (`-d` on VM instances where controller serials start with `nvme_card`, `-e -d` on Bare Metal instances reading the NVMe Identify Namespace vendor extension, and `-o -d` on Bare Metal instances ordering Local SSDs lexicographically by controller serial number).
 
+### Test suite: u4c
+
+#### TestGVNICsVisible
+Validate that all three U4C gVNICs advertised by the metadata server are visible to the Linux kernel and bound to the `gve` driver.
+
 ### Test suite: imageboot
 
 #### TestGuestBoot
