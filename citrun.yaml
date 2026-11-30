@@ -1,4 +1,9 @@
-# citrun.yaml — the full CIT matrix as data.
+# DEPRECATED: compatibility copy of the full CIT matrix.
+# Authoritative CI matrix: gce-ciq-automation/configs/citrun-image.yaml.
+# Make matrix changes there; this copy remains temporarily for existing callers.
+# From this repository, with sibling checkouts, use:
+#   go run ./cmd/citrun run -config ../gce-ciq-automation/configs/citrun-image.yaml
+# Remove this copy after remaining callers migrate to an explicit -config path.
 project: ciq-test-servers
 image_prefix: projects/gce-ciq-images/global/images/family
 docker_image: cloud-image-tests
