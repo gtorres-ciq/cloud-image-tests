@@ -124,16 +124,34 @@ JUnit format XML will also be output.
   The host network is required because the metadata server is link-local and
   unreachable from the container bridge.
 
-#### Kernel-under-test matrix ####
+#### CI matrix ownership ####
 
-`citrun-kernel.yaml` defines a trimmed kernel-validation matrix (VM + metal,
-both arches, all 12 images per arch) for use with a startup script that
-updates test VMs to the kernel from the `ciq-sigcloud-next-testing` repos
-(see `gce-kernel-tests/startup.sh` in scn-sb-sync-and-test):
+CI matrices are owned by the `gce-ciq-automation` repository:
+`configs/citrun-image.yaml` for full image validation and
+`configs/citrun-kernel.yaml` for kernel-under-test validation. The root
+`citrun.yaml` in this repository is deprecated and retained temporarily for
+existing callers; do not maintain a second CI matrix here.
+
+With sibling checkouts, run from this repository:
 
 ```shell
-citrun run -config citrun-kernel.yaml \
-    -custom_startup_script /path/to/gce-kernel-tests/startup.sh
+go run ./cmd/citrun run -config ../gce-ciq-automation/configs/citrun-image.yaml -dry-run
+```
+
+Omit `-dry-run` only when ready to create test resources. The runner still
+supports its existing default config path for compatibility; callers should
+migrate to an explicit `-config` path before the old file is removed.
+
+#### Kernel-under-test matrix ####
+
+`gce-ciq-automation/configs/citrun-kernel.yaml` defines the trimmed
+kernel-validation matrix (VM + metal, both architectures). Use it with that
+repository's startup script, which updates test VMs to the kernel from the
+`ciq-sigcloud-next-testing` repos. With sibling checkouts:
+
+```shell
+citrun run -config ../gce-ciq-automation/configs/citrun-kernel.yaml \
+    -custom_startup_script ../gce-ciq-automation/scripts/startup.sh
 ```
 
 Slice it with `-configs kernel-x86-vm` (also: `kernel-arm-vm`,
