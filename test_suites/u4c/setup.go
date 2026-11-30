@@ -139,7 +139,7 @@ func TestSetup(t *imagetest.TestWorkflow) error {
 		Type: imagetest.HyperdiskBalanced,
 		Zone: t.Zone.Name,
 	}
-	vm, err := t.CreateTestVMMultipleDisks([]*compute.Disk{bootDisk}, instance)
+	vm, err := t.CreateTestVMFromInstance(instance, []*compute.Disk{bootDisk})
 	if err != nil {
 		return err
 	}
