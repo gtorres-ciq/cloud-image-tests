@@ -291,7 +291,7 @@ func TestGuestPackages(t *testing.T) {
 		},
 		{
 			name:         "kmod-nvidia-dc-open-latest",
-			alternatives: []string{"kmod-nvidia-dc-open570", "kmod-nvidia-dc-open580"},
+			alternatives: []string{"kmod-nvidia-dc-open580"},
 			images:       []*regexp.Regexp{regexp.MustCompile("rocky.*nvidia")},
 		},
 	}

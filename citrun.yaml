@@ -46,6 +46,8 @@ budgets:
     us-south1:       {CPUS: 1152, U4S_CPUS: 1152, U4C_CPUS: 480}
 
 zone_sets:
+  # G2 L4 availability: https://docs.cloud.google.com/compute/docs/regions-zones/gpu-regions-zones
+  nvidia-l4: [europe-west4-a, europe-west4-c]
   # Zone availability verified 2026-10-14 via
   # `gcloud compute machine-types list --project=ciq-test-servers --format='value(name,zone.basename())'`.
   # us-central1 excluded except for the C3 metal fallback: 49% stockout+quota rate
@@ -105,6 +107,8 @@ zone_sets:
   z4d:          [us-east5-b, us-east5-c]
 
 shapes:
+  # One built-in L4 per VM; serialize GPU smoke jobs. GPU quota is checked by GCE.
+  g2-standard-4: {arch: x86, cpus: 4, family: CPUS, zone_set: nvidia-l4, max_parallel: 1}
   # family = the per-VM-family budget key charged alongside CPUS. Values
   # verified 2026-10-14 via the Cloud Quotas API (CPUS-PER-VM-FAMILY).
   n1-standard-4:         {arch: x86, cpus: 4, family: CPUS,     zone_set: default}
@@ -132,6 +136,7 @@ shapes:
 
 # est = median wall-clock; timeout ≈ max(15m, ~3×median).
 suites:
+  nvidiasmoke:        {vms: 1, timeout: 20m, est: 5m}
   cvm:                {vms: 6,  timeout: 35m, est: 10m30s}
   disk:               {vms: 2,  timeout: 20m, est: 5m}
   guestagent:         {vms: 7,  timeout: 25m, est: 5m30s}
@@ -153,6 +158,16 @@ suites:
   u4c:                {vms: 1, networks: 2, subnets: 3, timeout: 45m, est: 10m}
 
 matrix:
+  - name: nvidia-smoke
+    shapes: [g2-standard-4]
+    images:
+      - rocky-linux-8-optimized-gcp-nvidia-580
+      - rocky-linux-9-optimized-gcp-nvidia-580
+      - rocky-linux-10-optimized-gcp-nvidia-580
+      - rocky-linux-8-optimized-gcp-nvidia-latest
+      - rocky-linux-9-optimized-gcp-nvidia-latest
+      - rocky-linux-10-optimized-gcp-nvidia-latest
+    suites: [nvidiasmoke]
   - name: x86
     shapes: [n1-standard-4, n2-standard-4, c3-standard-4, c4-standard-4, c3d-standard-4, c4d-standard-4, n4d-standard-2, n4-highcpu-2, c3-highcpu-4, c4-highcpu-4, n2-highcpu-2, z4d-highmem-16-standardlssd]
     images: &x86images
