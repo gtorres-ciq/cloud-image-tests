@@ -727,3 +727,31 @@ can approach its line rate.
 #### TestNCCL
 
 Test Accelerator Images can run NCCL by running [nccl-tests](https://github.com/NVIDIA/nccl-tests).
+
+### Test suite: nvidiasmoke
+
+Downstream smoke coverage for x86 Rocky Linux 8/9/10 optimized NVIDIA `580` and
+`latest` images. Requires `g2-standard-4`, which includes one NVIDIA L4 GPU;
+maintenance is set to `TERMINATE`. It does not require A3 Ultra or A4 hardware.
+ARM images are not covered by this GPU runtime test.
+
+The test loads `nvidia` and `nvidia_uvm`, checks RPM ownership and installed/loaded
+module version agreement, then queries `nvidia-smi` and requires exactly one GPU.
+Explicit `580` images must report a 580 driver; `latest` accepts 580 or newer. No driver
+installation or update is performed. Structured evidence is retained in JUnit,
+including the resolved image, running kernel, module paths, owning RPM NEVRAs,
+installed/loaded versions, GPU and userspace driver version.
+
+`citrun` writes `nvidia-kmod-summary.md` beside `report.md` in the run directory.
+The image-test Jenkins job archives that directory under `results/**`, making
+this a downloadable build artifact. Each smoke job is listed even when it failed
+to provision or produced no evidence. Only the latest attempt's evidence is used;
+a passed job outcome is required to claim successful coverage.
+
+The dedicated `nvidia-smoke` matrix block schedules six x86 image families with
+one GPU job at a time. GCE still enforces project L4 GPU quota and capacity.
+Example (creates a real GPU VM):
+
+```sh
+citrun run -config ../gce-ciq-automation/configs/citrun-image.yaml -configs nvidia-smoke
+```

@@ -286,7 +286,20 @@ func stageStartupScript(path, jobDir string) error {
 	return nil
 }
 
+// clearAttemptJUnit prevents a provisioning failure on a retry from reusing
+// a previous attempt's successful result and kmod evidence.
+func clearAttemptJUnit(jobDir string) error {
+	err := os.Remove(filepath.Join(jobDir, "junit.xml"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
 func (d *DockerExecutor) Run(ctx context.Context, job Job, zone, jobDir string) Result {
+	if err := clearAttemptJUnit(jobDir); err != nil {
+		return Result{ClassError, "clear previous JUnit: " + err.Error()}
+	}
 	logf, err := os.Create(filepath.Join(jobDir, "job.log"))
 	if err != nil {
 		return Result{ClassError, err.Error()}
