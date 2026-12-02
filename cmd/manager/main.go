@@ -58,6 +58,7 @@ import (
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/networkinterfacenaming"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/networkperf"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/nicsetup"
+	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/nvidiasmoke"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/oslogin"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/packagemanager"
 	"github.com/GoogleCloudPlatform/cloud-image-tests/test_suites/packageupgrade"
@@ -398,6 +399,7 @@ func main() {
 			lssd.Name,
 			lssd.TestSetup,
 		},
+		{nvidiasmoke.Name, nvidiasmoke.TestSetup},
 		{
 			u4c.Name,
 			u4c.TestSetup,

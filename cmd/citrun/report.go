@@ -94,6 +94,7 @@ func attemptZones(attempts []Attempt) []string {
 func BuildReport(st *RunState, runDir string, topN int) (string, string) {
 	var md strings.Builder
 	fmt.Fprintf(&md, "# citrun report: %s\n\n", st.RunID)
+	fmt.Fprintln(&md, "[NVIDIA kmod smoke summary](nvidia-kmod-summary.md)")
 	writePerConfigSummary(&md, st)
 	writeRealFailures(&md, st, runDir)
 	writeInfraFailures(&md, st)
@@ -327,7 +328,10 @@ func writeReportFiles(runDir string, st *RunState, topN int) error {
 	if err := os.WriteFile(filepath.Join(runDir, "report.md"), []byte(md), 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(runDir, "report.csv"), []byte(csvOut), 0o644)
+	if err := os.WriteFile(filepath.Join(runDir, "report.csv"), []byte(csvOut), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(runDir, "nvidia-kmod-summary.md"), []byte(buildNVIDIASummary(st, runDir)), 0o644)
 }
 
 // cmdReport implements `citrun report [-top N] <run-dir>`: it loads state,

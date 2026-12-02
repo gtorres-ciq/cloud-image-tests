@@ -324,3 +324,20 @@ func TestAllFailureBlocksMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestClearAttemptJUnit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "junit.xml")
+	if err := os.WriteFile(path, []byte("old successful GPU evidence"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := clearAttemptJUnit(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("stale JUnit remains: %v", err)
+	}
+	if err := clearAttemptJUnit(dir); err != nil {
+		t.Fatal(err)
+	}
+}

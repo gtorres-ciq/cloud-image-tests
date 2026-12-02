@@ -15,6 +15,7 @@
 package imagetest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jstemmer/go-junit-report/v2/junit"
@@ -177,5 +178,17 @@ func TestConvertToTestCase(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Guest evidence must survive conversion for Jenkins and citrun to read it.
+func TestNVIDIAEvidenceJUnitOutput(t *testing.T) {
+	output := "=== RUN   TestNVIDIAKmods\n    smoke_test.go:40: NVIDIA_KMOD_EVIDENCE {\"kernel\":\"6.12.0\"}\n--- PASS: TestNVIDIAKmods (0.01s)\nPASS\n"
+	cases, err := convertToTestCase(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 1 || cases[0].SystemOut == nil || !strings.Contains(cases[0].SystemOut.Data, "NVIDIA_KMOD_EVIDENCE") {
+		t.Fatalf("guest evidence missing from JUnit: %+v", cases)
 	}
 }

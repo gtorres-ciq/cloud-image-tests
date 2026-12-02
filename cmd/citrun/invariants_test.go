@@ -3,6 +3,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,8 +33,8 @@ func TestMatrixInvariants(t *testing.T) {
 		t.Errorf("us-south1 U4C_CPUS budget = %d, want 480", got)
 	}
 
-	if n := countConfig(jobs, "x86-metal"); n != 117 {
-		t.Errorf("x86-metal cells = %d, want 117 (13 images x 9 suites)", n)
+	if n := countConfig(jobs, "x86-metal"); n != 104 {
+		t.Errorf("x86-metal cells = %d, want 104 (13 images x 8 suites)", n)
 	}
 	if n := countConfig(jobs, "u4s"); n != 24 {
 		t.Errorf("u4s cells = %d, want 24 (1 image x 12 suites x 2 zones)", n)
@@ -114,8 +115,8 @@ func TestMatrixInvariants(t *testing.T) {
 	if got := cfg.Budgets.Regions["us-east5"]["Z4D_CPUS"]; got != 384 {
 		t.Errorf("us-east5 Z4D_CPUS budget = %d, want 384", got)
 	}
-	if len(jobs) != 2337 {
-		t.Errorf("total jobs = %d, want 2337", len(jobs))
+	if len(jobs) != 2330 {
+		t.Errorf("total jobs = %d, want 2330", len(jobs))
 	}
 }
 
@@ -127,4 +128,35 @@ func countConfig(jobs []Job, config string) int {
 		}
 	}
 	return n
+}
+
+func TestNVIDIAMatrix(t *testing.T) {
+	cfg, err := LoadConfig("../../citrun.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := ExpandJobs(cfg, JobFilter{Suites: []string{"nvidiasmoke"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 6 {
+		t.Fatalf("GPU jobs=%d, want six x86 images", len(jobs))
+	}
+	for _, j := range jobs {
+		if j.Shape != "g2-standard-4" || j.Arch != "x86" || j.Config != "nvidia-smoke" || j.MaxParallel != 1 || j.CPUCost != 4 {
+			t.Errorf("unsafe GPU job: %+v", j)
+		}
+		if strings.Contains(j.Image, "arm64") || !strings.Contains(j.Image, "optimized-gcp-nvidia-") {
+			t.Errorf("unexpected GPU image %s", j.Image)
+		}
+	}
+	all, err := ExpandJobs(cfg, JobFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range all {
+		if j.Shape == "g2-standard-4" && j.Suite != "nvidiasmoke" {
+			t.Errorf("upstream suite on GPU: %+v", j)
+		}
+	}
 }
