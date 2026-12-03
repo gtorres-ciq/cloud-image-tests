@@ -113,6 +113,7 @@ type Family struct {
 }
 
 type SVConfig struct {
+	Tier      string   `yaml:"tier"`
 	Images    []string `yaml:"images"`
 	ArmImages []string `yaml:"arm_images"`
 	Families  []Family `yaml:"families"`
@@ -347,6 +348,11 @@ func (c *Config) Validate() error {
 					return fmt.Errorf("tier %s entry %d: zone %s has no budgets for region %s", name, i, z, zoneRegion(z))
 				}
 			}
+		}
+	}
+	if tier := c.ShapeValidation.Tier; tier != "" {
+		if _, ok := c.Tiers[tier]; !ok {
+			return fmt.Errorf("shapevalidation: unknown tier %q", tier)
 		}
 	}
 	for _, f := range c.ShapeValidation.Families {

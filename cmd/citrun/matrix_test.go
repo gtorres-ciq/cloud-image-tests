@@ -254,3 +254,30 @@ tiers:`, 1)
 		}
 	}
 }
+
+func TestExpandShapeValidationAssignedTier(t *testing.T) {
+	svYAML := strings.Replace(tierConfig, "tiers:", `shapevalidation:
+  tier: "2"
+  images: [img-a]
+  arm_images: [img-arm]
+  families:
+    - {name: C3, shape: c3-highmem-176, cpus: 176, family: C3_CPUS, arch: x86, zone_set: main}
+tiers:`, 1)
+	svYAML = strings.Replace(svYAML, "  ssh:  {vms: 4, timeout: 30m, est: 9m}",
+		"  ssh:  {vms: 4, timeout: 30m, est: 9m}\n  shapevalidation: {vms: 1, timeout: 30m, est: 6m}", 1)
+	full := expand(t, svYAML, JobFilter{Configs: []string{"shapevalidation"}})
+	if len(full) != 1 {
+		t.Fatalf("full matrix sv jobs = %d, want 1", len(full))
+	}
+	tiered := expand(t, svYAML, JobFilter{Tier: "1"})
+	for _, j := range tiered {
+		if j.Suite == "shapevalidation" {
+			t.Errorf("shapevalidation ran under tier 1: %+v", j)
+		}
+	}
+	jobs := expand(t, svYAML, JobFilter{Tier: "2", Configs: []string{"shapevalidation"}})
+	if len(jobs) != 1 || jobs[0].ID != full[0].ID || strings.Join(jobs[0].Zones, ",") != strings.Join(full[0].Zones, ",") {
+		t.Fatalf("tier 2 must retain full shapevalidation coverage and zones: %+v", jobs)
+	}
+
+}

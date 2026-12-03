@@ -124,6 +124,10 @@ have budgets; a shape may appear once per tier.
 
 ## shapevalidation
 
+Optional `tier` assigns all shapevalidation families to a named tier. Without
+it, shapevalidation runs only in the full matrix. Assigned families retain their
+own pinned zones or zone sets, and also remain included in full-matrix runs.
+
 ```yaml
 shapevalidation:
   images: [...]
