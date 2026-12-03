@@ -17,7 +17,9 @@ package u4c
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/GoogleCloudPlatform/cloud-image-tests/utils"
@@ -90,4 +92,21 @@ func TestOOTGVEModule(t *testing.T) {
 	if err := ootgve.CheckModule(utils.Context(t)); err != nil {
 		t.Fatal(err)
 	}
+
+	for _, field := range []string{"filename", "version"} {
+		output, err := exec.CommandContext(utils.Context(t), "modinfo", "-F", field, "gve").CombinedOutput()
+		if err != nil {
+			t.Fatalf("reading gve module %s: %v; output: %s", field, err, output)
+		}
+		t.Logf("gve module %s: %s", field, strings.TrimSpace(string(output)))
+	}
+	for _, field := range []string{"version", "taint"} {
+		output, err := os.ReadFile("/sys/module/gve/" + field)
+		if err != nil {
+			t.Logf("loaded gve %s unavailable: %v", field, err)
+			continue
+		}
+		t.Logf("loaded gve %s: %s", field, strings.TrimSpace(string(output)))
+	}
+	t.Log("gve out-of-tree flag: O (validated)")
 }

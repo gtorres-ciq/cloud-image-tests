@@ -203,11 +203,11 @@ func ExpandJobs(cfg *Config, f JobFilter) ([]Job, error) {
 
 	sv := cfg.ShapeValidation
 	svSuite, hasSV := cfg.Suites["shapevalidation"]
-	// shapevalidation families are not in the tier lists: excluded under a tier run.
-	if len(sv.Families) > 0 && !hasSV && (f.Tier == "" || f.Tier == "all") {
+	includeSV := f.Tier == "" || f.Tier == "all" || f.Tier == sv.Tier
+	if len(sv.Families) > 0 && !hasSV && includeSV {
 		return nil, fmt.Errorf("shapevalidation families configured but no shapevalidation suite entry")
 	}
-	if f.Tier != "" && f.Tier != "all" {
+	if !includeSV {
 		return jobs, nil
 	}
 	for _, fam := range sv.Families {
