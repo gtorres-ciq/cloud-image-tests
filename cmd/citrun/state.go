@@ -37,6 +37,7 @@ type JobRecord struct {
 }
 
 type RunState struct {
+	Plan      *PlanMetadata         `json:"plan,omitempty"`
 	RunID     string                `json:"run_id"`
 	Started   time.Time             `json:"started"`
 	Order     []string              `json:"order"`

@@ -10,7 +10,15 @@ import (
 // refreshRunConfig validates all replacements before changing state. Call only
 // with the original runner stopped; this is not a concurrent-state editor.
 func refreshRunConfig(dir string, st *RunState, cfg *Config) (int, string, error) {
-	fresh, err := ExpandJobs(cfg, JobFilter{})
+	filter := JobFilter{}
+	if cfg.SchemaVersion == 2 {
+		if st.Plan == nil {
+			return 0, "", fmt.Errorf("v2 refresh requires frozen plan metadata")
+		}
+		filter.Tier = st.Plan.Filters.Tier
+		filter.RotationIndex = &st.Plan.RotationIndex
+	}
+	fresh, err := ExpandJobs(cfg, filter)
 	if err != nil {
 		return 0, "", err
 	}
@@ -43,6 +51,7 @@ func refreshRunConfig(dir string, st *RunState, cfg *Config) (int, string, error
 			copyRec.Job.Zones = append([]string(nil), j.Zones...)
 			copyRec.Job.CPUCost = j.CPUCost
 			copyRec.Job.BudgetKey = j.BudgetKey
+			copyRec.Job.CPUReservations = append([]CPUReservation(nil), j.CPUReservations...)
 			// New placement or budget rules require a fresh sweep.
 			copyRec.StockoutZones = nil
 			copyRec.StockoutRounds = 0

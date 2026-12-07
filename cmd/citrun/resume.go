@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -150,6 +151,17 @@ func cmdResume(args []string, onlyFailed bool) int {
 		printResumeDryRun(dir, requeue, attach, infra, orphans, onlyFailed)
 		return 0
 	}
+	if cfg.SchemaVersion == 2 {
+		if st.Plan == nil {
+			log.Print("v2 run is missing frozen plan metadata")
+			return 2
+		}
+		pending := pendingV2Jobs(st, onlyFailed)
+		if err := checkPlanArguments(context.Background(), cfg.DockerImage, pending, ProbeManagerCapabilities, startupRequired(*customStartup)...); err != nil {
+			log.Print(err)
+			return 2
+		}
+	}
 	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, *customStartup)
 	if *refresh {
 		n, backup, err := refreshRunConfig(dir, st, cfg)
@@ -167,4 +179,21 @@ func cmdResume(args []string, onlyFailed bool) int {
 		return 2
 	}
 	return executeRun(cfg, st, dir, *customStartup)
+}
+
+func pendingV2Jobs(st *RunState, onlyFailed bool) []Job {
+	var jobs []Job
+	for _, id := range st.Order {
+		rec := st.Jobs[id]
+		if rec.Status == StatusQueued || rec.Status == StatusRunning || rec.Status == StatusFailedInfra || (onlyFailed && rec.Status == StatusFailedReal) {
+			jobs = append(jobs, rec.Job)
+		}
+	}
+	return jobs
+}
+func startupRequired(path string) []string {
+	if path != "" {
+		return []string{"custom_startup_script"}
+	}
+	return nil
 }

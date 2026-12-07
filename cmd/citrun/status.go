@@ -94,9 +94,10 @@ func eta(st *RunState) time.Duration {
 	return (sum / time.Duration(running)).Round(time.Second)
 }
 
-// renderExcludedZones appends the excluded-zone audit: unique shape×zone
-// placements in the run that the scheduler silently skips because the zone's
-// region can never fit the shape under the configured budgets (candidates for
+// renderExcludedZones appends the excluded-zone audit: unique shape/zone
+// placements (and reservation profiles for explicit CPU requirements) that the
+// scheduler skips because the region cannot fit the configured requirements
+// (candidates for
 // zone_set pruning or a family-budget increase). Busy-but-feasible zones are
 // never listed — the section reports configured infeasibility only.
 func renderExcludedZones(b *strings.Builder, cfg *Config, st *RunState) {
@@ -113,6 +114,10 @@ func renderExcludedZones(b *strings.Builder, cfg *Config, st *RunState) {
 		if i == shown {
 			fmt.Fprintf(b, "  ...and %d more\n", len(excl)-shown)
 			break
+		}
+		if len(e.Quotas) > 0 {
+			fmt.Fprintf(b, "  %s %s (region=%s): %s\n", e.Shape, e.Zone, e.Region, formatCPUQuotaDiagnostics(e.Quotas))
+			continue
 		}
 		keys := make([]string, 0, len(e.Usable))
 		for k := range e.Usable {

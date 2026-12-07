@@ -1,0 +1,365 @@
+---
+# Matrix schema v2: requires v2-enabled citrun; opt in with MATRIX_FILE.
+# Design/semantics: docs/citrun-matrix-v2.md
+# Existing configs/citrun-image.yaml remains the Jenkins default.
+# Rotation is stateless: Monday UTC week offset, resolved once at plan creation.
+# Full image sets are expanded BEFORE image/suite/config/shape/tier filters.
+# U4 coverage retains the previous proposal's documented exceptions (see below).
+schema_version: 2
+
+rotation:
+  period: week
+  epoch: "2026-11-30"  # Monday UTC; week 0. Future CLI may override the index.
+
+project: ciq-test-servers
+image_prefix: projects/gce-ciq-images/global/images/family
+docker_image: cloud-image-tests
+container_cap: 40
+# safety_factor: 1.0  # Optional; v2 defaults to the full configured budget.
+
+budgets:
+  networks: 90
+  subnetworks: 275
+  regions:
+    europe-west1:    {CPUS: 3000, C3_CPUS: 1920, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 300, C4D_CPUS: 500, N2_CPUS: 3000, N2D_CPUS: 3000, N4_CPUS: 3000, E2_CPUS: 600, C2_CPUS: 500, C2D_CPUS: 1000, T2A_CPUS: 300, T2D_CPUS: 128}
+    europe-west2:    {CPUS: 3000, N4A_CPUS: 1500, C4D_CPUS: 500}
+    europe-west3:    {CPUS: 3000, N2_CPUS: 3000, N2D_CPUS: 1500, E2_CPUS: 600, C3_CPUS: 300, T2A_CPUS: 300, T2D_CPUS: 128, C4A_CPUS: 300, C4D_CPUS: 500}
+    europe-west4:    {CPUS: 3000, C3_CPUS: 1920, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 1760, C4D_CPUS: 500, N2_CPUS: 1500, N2D_CPUS: 3000, N4_CPUS: 1500, E2_CPUS: 600, T2A_CPUS: 300, T2D_CPUS: 128}
+    asia-southeast1: {CPUS: 3000, C3_CPUS: 300, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 300, C4D_CPUS: 500, N2_CPUS: 1500, N2D_CPUS: 3000, N4_CPUS: 1500, E2_CPUS: 600, T2A_CPUS: 300, T2D_CPUS: 128}
+    us-central1:     {CPUS: 3000, C3_CPUS: 1920, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 1760, N2_CPUS: 3000, N2D_CPUS: 3000, N4_CPUS: 3000, E2_CPUS: 600, C2_CPUS: 500, C2D_CPUS: 1000, T2A_CPUS: 300, T2D_CPUS: 128}
+    us-east1:        {CPUS: 3000, C3_CPUS: 1920, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 300, N2_CPUS: 3000, N2D_CPUS: 3000, N4_CPUS: 3000, E2_CPUS: 600, T2A_CPUS: 300}
+    us-east4:        {CPUS: 3000, C3_CPUS: 1920, C3D_CPUS: 500, C4_CPUS: 300, C4A_CPUS: 300, N2_CPUS: 3000, N2D_CPUS: 3000, N4_CPUS: 3000, T2A_CPUS: 300}
+    us-east5:        {CPUS: 750, C3_CPUS: 1568, C4A_CPUS: 300, Z4D_CPUS: 384}
+    us-west1:        {CPUS: 1500, C3_CPUS: 1920, N4_CPUS: 1500}
+    us-south1:       {CPUS: 750, U4S_CPUS: 1152, U4C_CPUS: 480}
+
+zone_sets:
+  default:       [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, us-east1-b, us-east1-c, us-east1-d, "us-central1-a", "us-central1-b", "us-central1-c", "us-central1-f", "us-east4-a", "us-east4-b", "us-east4-c"]
+  t2a:           [asia-southeast1-b, asia-southeast1-c, europe-west4-a, europe-west4-b, europe-west4-c, "us-central1-a", "us-central1-b", "us-central1-f"]
+  n4d:           [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c]
+  n4a:           [us-east1-b, us-east1-c, us-east1-d, us-west1-a, europe-west1-b, europe-west1-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c]
+  c4d:           [europe-west4-a, europe-west4-b, europe-west4-c, "europe-west1-b", "europe-west1-c", "europe-west1-d", "europe-west2-a", "europe-west2-b", "europe-west2-c", "europe-west3-a", "europe-west3-b", "europe-west3-c", asia-southeast1-a, asia-southeast1-b, asia-southeast1-c]
+  c4-hotattach:  [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, us-east1-b, us-east1-c, us-east1-d]
+  metal-c3:      [europe-west1-b, europe-west1-c, europe-west1-d, asia-southeast1-a, asia-southeast1-c, us-east4-c, us-east4-a, us-west1-b, us-east1-b, us-east1-c, us-east1-d, us-east5-a, us-east5-b, us-central1-a]
+  metal-c4a:     [europe-west4-a, europe-west4-b, europe-west4-c, europe-west3-a, europe-west3-b, us-east4-c, us-east5-b]
+  metal-c4a-big: [europe-west4-a, europe-west4-b, europe-west4-c]
+  nvidia-l4:     [europe-west4-a, europe-west4-c]
+  u4s:           [us-south1-d, us-south1-e]
+  u4c:           [us-south1-d, us-south1-e]
+  sv-flex:       [europe-west1-b, europe-west1-c, europe-west1-d, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c]
+  z4d:           [us-east5-b, us-east5-c]
+
+  metal-lssd-candidate: [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, us-east1-b, us-east1-c, us-east1-d]
+
+  lssd-vm: [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, us-east1-b, us-east1-c, us-east1-d, us-central1-a, us-central1-b, us-central1-c, us-east4-a, us-east4-b, us-east4-c]
+
+shapes:
+  g2-standard-4: {arch: x86, cpus: 4, family: CPUS, zone_set: nvidia-l4, max_parallel: 1}
+  n1-standard-4:         {arch: x86, cpus: 4, family: CPUS,     zone_set: default}
+  n2-standard-4:         {arch: x86, cpus: 4, family: N2_CPUS,  zone_set: default}
+  c3-standard-4:         {arch: x86, cpus: 4, family: C3_CPUS,  zone_set: default}
+  c4-standard-4:         {arch: x86, cpus: 4, family: C4_CPUS,  zone_set: default}
+  c3d-standard-4:        {arch: x86, cpus: 4, family: C3D_CPUS, zone_set: default}
+  c4d-standard-4:        {arch: x86, cpus: 4, family: C4D_CPUS, zone_set: c4d}
+  n4d-standard-2:        {arch: x86, cpus: 2, family: N4_CPUS,  zone_set: n4d}
+  n4-standard-2:         {arch: x86, cpus: 2, family: N4_CPUS,  zone_set: default}
+  n2-highcpu-2:          {arch: x86, cpus: 2, family: N2_CPUS,  zone_set: default}
+  t2a-standard-2:        {arch: arm64, cpus: 2, family: T2A_CPUS, zone_set: t2a}
+  c4a-standard-4:        {arch: arm64, cpus: 4, family: C4A_CPUS, zone_set: default}
+  n4a-standard-2:        {arch: arm64, cpus: 2, family: N4_CPUS,  zone_set: n4a, max_parallel: 12}
+  c3-standard-192-metal: {arch: x86,   cpus: 192, family: C3_CPUS,  zone_set: metal-c3,  metal: true}
+  c4a-highmem-96-metal:  {arch: arm64, cpus: 96,  family: C4A_CPUS, zone_set: metal-c4a, metal: true}
+  u4s-standard-4:        {arch: x86, cpus: 4, family: U4S_CPUS, zone_set: u4s, max_parallel: 1}
+  u4c-highcpu-120-lssd-metal: {arch: x86, cpus: 120, family: U4C_CPUS, zone_set: u4c, metal: true, max_parallel: 1}
+  z4d-highmem-16-standardlssd: {arch: x86, cpus: 16, family: Z4D_CPUS, zone_set: z4d}
+
+  # Candidate only: CPU count fits at v2 default safety_factor=1.0.
+  # Keep quarantined until placement, quota and image eligibility are verified.
+  c4-standard-288-lssd-metal: {arch: x86, cpus: 288, family: C4_CPUS, zone_set: metal-lssd-candidate, metal: true, max_parallel: 1}
+
+suites:
+  cvm:                {vms: 6, timeout: 35m, est: 10m30s}
+  disk:               {vms: 2, timeout: 20m, est: 5m}
+  guestagent:         {vms: 7, timeout: 25m, est: 5m30s}
+  hostnamevalidation: {vms: 2, timeout: 20m, est: 3m30s}
+  hotattach:          {vms: 1, timeout: 20m, est: 3m30s}
+  imageboot:          {vms: 4, timeout: 20m, est: 4m}
+  licensevalidation:  {vms: 1, timeout: 20m, est: 3m}
+  livemigrate:        {vms: 1, timeout: 25m, est: 6m}
+  loadbalancer:       {vms: 6, networks: 1, subnets: 2, timeout: 30m, est: 17m}
+  lssd:               {vms: 1, timeout: 15m, est: 3m}
+  metadata:           {vms: 8, timeout: 20m, est: 5m}
+  network:            {vms: 3, networks: 2, subnets: 2, timeout: 35m, est: 10m}
+  nvidiasmoke:        {vms: 1, timeout: 20m, est: 5m}
+  packagevalidation:  {vms: 6, timeout: 15m, est: 2m30s}
+  security:           {vms: 1, timeout: 15m, est: 2m30s}
+  ssh:                {vms: 4, timeout: 30m, est: 11m}
+  suspendresume:      {vms: 1, timeout: 20m, est: 3m30s}
+  vmspec:             {vms: 1, networks: 2, subnets: 2, timeout: 35m, est: 6m30s}
+  shapevalidation:    {vms: 1, timeout: 30m, est: 5m30s}
+  u4c:                {vms: 1, networks: 2, subnets: 3, timeout: 45m, est: 10m}
+
+image_sets:
+  x86:
+    arch: x86
+    images:
+      - rocky-linux-8
+      - rocky-linux-9
+      - rocky-linux-10
+      - rocky-linux-8-optimized-gcp
+      - rocky-linux-9-optimized-gcp
+      - rocky-linux-10-optimized-gcp
+      - rocky-linux-8-optimized-gcp-nvidia-580
+      - rocky-linux-9-optimized-gcp-nvidia-580
+      - rocky-linux-10-optimized-gcp-nvidia-580
+      - rocky-linux-8-optimized-gcp-nvidia-latest
+      - rocky-linux-9-optimized-gcp-nvidia-latest
+      - rocky-linux-10-optimized-gcp-nvidia-latest
+  arm:
+    arch: arm64
+    images:
+      - rocky-linux-8-arm64
+      - rocky-linux-9-arm64
+      - rocky-linux-10-arm64
+      - rocky-linux-8-optimized-gcp-arm64
+      - rocky-linux-9-optimized-gcp-arm64
+      - rocky-linux-10-optimized-gcp-arm64
+      - rocky-linux-8-optimized-gcp-nvidia-580-arm64
+      - rocky-linux-9-optimized-gcp-nvidia-580-arm64
+      - rocky-linux-10-optimized-gcp-nvidia-580-arm64
+      - rocky-linux-8-optimized-gcp-nvidia-latest-arm64
+      - rocky-linux-9-optimized-gcp-nvidia-latest-arm64
+      - rocky-linux-10-optimized-gcp-nvidia-latest-arm64
+  arm_metal:
+    arch: arm64
+    images:
+      - rocky-linux-9-arm64
+      - rocky-linux-10-arm64
+      - rocky-linux-9-optimized-gcp-arm64
+      - rocky-linux-10-optimized-gcp-arm64
+      - rocky-linux-9-optimized-gcp-nvidia-580-arm64
+      - rocky-linux-10-optimized-gcp-nvidia-580-arm64
+      - rocky-linux-9-optimized-gcp-nvidia-latest-arm64
+      - rocky-linux-10-optimized-gcp-nvidia-latest-arm64
+  nvidia:
+    arch: x86
+    images:
+      - rocky-linux-8-optimized-gcp-nvidia-580
+      - rocky-linux-9-optimized-gcp-nvidia-580
+      - rocky-linux-10-optimized-gcp-nvidia-580
+      - rocky-linux-8-optimized-gcp-nvidia-latest
+      - rocky-linux-9-optimized-gcp-nvidia-latest
+      - rocky-linux-10-optimized-gcp-nvidia-latest
+  oot_gve:
+    arch: x86
+    images:
+      - rocky-linux-10-optimized-gcp-oot-gve
+
+hardware_groups:
+  # Ordered candidate lists. Group names describe suite-specific equivalence.
+  scsi: [n1-standard-4, n2-standard-4]
+  rda_shared: [c3-standard-4, c3d-standard-4]
+  rda_per_disk: [c4-standard-4, c4d-standard-4, z4d-highmem-16-standardlssd]
+  qpl: [n4-standard-2, n4d-standard-2]
+  low_memory: [n2-highcpu-2]
+  nvme: [c3-standard-4, c3d-standard-4, c4-standard-4, c4d-standard-4, n4-standard-2, n4d-standard-2, z4d-highmem-16-standardlssd]
+  nvme_shared: [c3-standard-4, c3d-standard-4, n4-standard-2, n4d-standard-2]
+  rda_suspend: [c4-standard-4, c4d-standard-4]
+  rda_network: [c3-standard-4, c3d-standard-4, c4-standard-4, c4d-standard-4, z4d-highmem-16-standardlssd]
+  migratable: [n1-standard-4, n2-standard-4, c3-standard-4, c3d-standard-4, c4-standard-4, c4d-standard-4, n4-standard-2, n4d-standard-2]
+  arm_nvme: [t2a-standard-2, c4a-standard-4, n4a-standard-2]
+
+matrix:
+  - name: nvidia-smoke
+    image_set: nvidia
+    suites: [nvidiasmoke]
+    selection: all
+    shapes: [g2-standard-4]
+
+  - name: x86-software
+    image_set: x86
+    suites: [hostnamevalidation, licensevalidation, loadbalancer, metadata, packagevalidation, security, ssh]
+    selection: one_per_image
+    groups: [scsi, rda_network, qpl]
+
+  - name: x86-livemigrate
+    image_set: x86
+    suites: [livemigrate]
+    selection: one_per_image
+    groups: [migratable]
+
+  # One network run/image; flattened candidates cover all three NIC groups.
+  - name: x86-network
+    image_set: x86
+    suites: [network]
+    selection: one_per_image
+    groups: [scsi, rda_network, qpl]
+
+  - name: x86-disk
+    image_set: x86
+    suites: [disk]
+    selection: each_group
+    groups: [scsi, nvme]
+
+  - name: x86-guestagent
+    image_set: x86
+    suites: [guestagent]
+    selection: each_group
+    groups: [scsi, rda_shared]
+
+  - name: x86-hotattach
+    image_set: x86
+    suites: [hotattach]
+    selection: each_group
+    groups: [scsi, nvme_shared, rda_per_disk]
+
+  - name: x86-imageboot
+    image_set: x86
+    suites: [imageboot]
+    selection: each_group
+    groups: [scsi, rda_shared, rda_per_disk, qpl, low_memory]
+
+  - name: x86-suspendresume
+    image_set: x86
+    suites: [suspendresume]
+    selection: each_group
+    groups: [scsi, rda_shared, rda_suspend, qpl]
+
+  # Suite setup selects its own actual machines; run each suite once/image.
+  - name: x86-self-selected
+    image_set: x86
+    suites: [cvm, vmspec]
+    selection: all
+    shapes: [c3-standard-4]
+
+  # Actual VM is c3-standard-8-lssd, irrespective of selected shape.
+  - name: x86-lssd-vm
+    image_set: x86
+    suites: [lssd]
+    selection: all
+    shapes: [c3-standard-4]
+    variant: vm
+    manager_args: ["-lssd_skip_bare_metal=true"]
+    zone_set: lssd-vm
+    cpu_reservations: [{family: C3_CPUS, cpus: 8}]
+
+  - name: arm-rotating
+    image_set: arm
+    suites: [disk, hotattach, hostnamevalidation, licensevalidation, loadbalancer, metadata, packagevalidation, security, ssh, livemigrate, network]
+    selection: one_per_image
+    groups: [arm_nvme]
+
+  - name: arm-guestagent
+    image_set: arm
+    suites: [guestagent]
+    selection: all
+    shapes: [t2a-standard-2]
+
+  - name: arm-imageboot
+    image_set: arm
+    suites: [imageboot]
+    selection: all
+    shapes: [t2a-standard-2, c4a-standard-4, n4a-standard-2]
+
+  - name: x86-metal-hotattach
+    image_set: x86
+    suites: [hotattach]
+    selection: all
+    shapes: [c3-standard-192-metal]
+
+  - name: arm-metal-hotattach
+    image_set: arm_metal
+    suites: [hotattach]
+    selection: all
+    shapes: [c4a-highmem-96-metal]
+
+  # The same weekly image is selected for every suite in this block.
+  - name: x86-metal-weekly-sample
+    image_set: x86
+    suites: [hostnamevalidation, licensevalidation, loadbalancer, metadata]
+    selection: one_image
+    shapes: [c3-standard-192-metal]
+
+  - name: arm-metal-weekly-sample
+    image_set: arm_metal
+    suites: [hostnamevalidation, licensevalidation, loadbalancer, metadata]
+    selection: one_image
+    shapes: [c4a-highmem-96-metal]
+
+  # Candidate placement only: keep quarantined until remaining requirements are verified.
+  - name: x86-metal-lssd
+    image_set: x86
+    suites: [lssd]
+    selection: all
+    shapes: [c4-standard-288-lssd-metal]
+    variant: metal
+    manager_args: ["-lssd_skip_vm=true"]
+    quarantine: "Pending verified LSSD-metal zones/quota and image IDPF eligibility"
+
+  # Carry-forward exception: existing U4S suites (including suspendresume), both zones.
+  - name: u4s
+    image_set: oot_gve
+    suites: [guestagent, hostnamevalidation, hotattach, imageboot, licensevalidation, loadbalancer, metadata, network, packagevalidation, security, ssh, suspendresume]
+    selection: all
+    shapes: [u4s-standard-4]
+    each_zone: true
+
+  # Carry-forward exception: generic suites/U4C LSSD remain follow-up work.
+  - name: u4c
+    image_set: oot_gve
+    suites: [u4c]
+    selection: all
+    shapes: [u4c-highcpu-120-lssd-metal]
+    each_zone: true
+
+# Existing placement/timeout rule semantics apply after selection.
+rules:
+  - zone_set: {shapes: [c4a-highmem-96-metal], suites: [loadbalancer, metadata], set: metal-c4a-big}
+  - zone_set: {shapes: [c4-standard-4], suites: [hotattach], set: c4-hotattach}
+  - timeout: {shapes: ["*-metal"], value: 45m}
+
+# Legacy optional zone sweeps; apply after full selection, without rebalancing.
+tiers:
+  "1":
+    - {shape: z4d-highmem-16-standardlssd, zones: [us-east5-b, us-east5-c]}
+    - {shape: u4s-standard-4,       zones: [us-south1-d, us-south1-e]}
+    - {shape: u4c-highcpu-120-lssd-metal, zones: [us-south1-d, us-south1-e]}
+    - {shape: g2-standard-4,        zones: [europe-west4-a, europe-west4-c]}
+    - {shape: n4a-standard-2,       zones: [us-east1-b]}
+    - {shape: t2a-standard-2,       zones: [asia-southeast1-b, asia-southeast1-c]}
+    - {shape: c4a-standard-4,       zones: [europe-west1-d]}
+    - {shape: n2-highcpu-2,         zones: [europe-west1-c, europe-west1-d]}
+    - {shape: c4a-highmem-96-metal, zones: [europe-west4-c]}
+    - {shape: n4-standard-2,         zones: [asia-southeast1-c, europe-west4-a, europe-west4-b, europe-west4-c]}
+    - {shape: c4d-standard-4,       zones: [asia-southeast1-a, asia-southeast1-c, europe-west4-b, europe-west4-c]}
+    - {shape: n2-standard-4,        zones: [europe-west4-b, europe-west4-c, asia-southeast1-c]}
+    - {shape: c4-standard-4,        zones: [asia-southeast1-b, asia-southeast1-c, europe-west4-b]}
+    - {shape: c3d-standard-4,       zones: [asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, europe-west4-b]}
+  "2":
+    - {shape: n1-standard-4, zones: [europe-west1-b, europe-west1-c, europe-west1-d, europe-west4-a, europe-west4-b, europe-west4-c, asia-southeast1-a, asia-southeast1-b, asia-southeast1-c, us-east1-b, us-east1-c, us-east1-d, us-central1-a, us-central1-b, us-central1-c, us-central1-f, us-east4-a, us-east4-b, us-east4-c]}
+    - {shape: n4d-standard-2,       zones: [us-central1-a, us-central1-b, us-central1-c, europe-west4-a, europe-west4-b, us-east1-b, us-east1-d]}
+    - {shape: n4-standard-2,         zones: [us-central1-c, europe-west1-c]}
+    - {shape: c3-standard-192-metal, zones: [us-east4-c, us-west1-b, us-east1-b, asia-southeast1-a, asia-southeast1-c, europe-west1-d, us-central1-a, europe-west1-c, europe-west1-b, us-west1-a, us-east4-a]}
+    - {shape: n4a-standard-2,       zones: [us-central1-b]}
+    - {shape: c3-standard-4,        zones: [us-central1-c]}
+    - {shape: c4-standard-4,        zones: [us-central1-c]}
+    - {shape: c4a-highmem-96-metal, zones: [us-central1-b, us-central1-c, us-central1-f]}
+    - {shape: n2-standard-4,        zones: [us-central1-c]}
+    - {shape: n2-highcpu-2,         zones: [us-central1-c]}
+    - {shape: c4d-standard-4,       zones: [europe-west4-a]}
+
+shapevalidation:
+  tier: "2"
+  images: [rocky-linux-9]
+  arm_images: [rocky-linux-9-arm64]
+  families:
+    - {name: E2,  shape: e2-standard-32,   cpus: 32,  family: E2_CPUS,  arch: x86, zone_set: sv-flex}
+    - {name: T2D, shape: t2d-standard-60,  cpus: 60,  family: T2D_CPUS, arch: x86, zone_set: sv-flex}
+    - {name: N4,  shape: n4-highmem-80,    cpus: 80,  family: N4_CPUS,  arch: x86, pinned_zone: us-east4-b}
+    - {name: N1,  shape: n1-highmem-96,    cpus: 96,  family: CPUS,     arch: x86, zone_set: sv-flex}
+    - {name: N2,  shape: n2-highmem-128,   cpus: 128, family: N2_CPUS,  arch: x86, zone_set: sv-flex}
+    - {name: C3,  shape: c3-highmem-176,   cpus: 176, family: C3_CPUS,  arch: x86, zone_set: sv-flex}
+    - {name: C4,  shape: c4-highmem-192,   cpus: 192, family: C4_CPUS,  arch: x86, pinned_zone: us-east4-a}
+    - {name: N2D, shape: n2d-standard-224, cpus: 224, family: N2D_CPUS, arch: x86, zone_set: sv-flex}
+    - {name: C3D, shape: c3d-highmem-360,  cpus: 360, family: C3D_CPUS, arch: x86, pinned_zone: us-east4-c}
+    - {name: T2A, shape: t2a-standard-48,  cpus: 48,  family: T2A_CPUS, arch: arm64, pinned_zone: europe-west4-a}
