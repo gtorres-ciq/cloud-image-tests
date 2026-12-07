@@ -33,11 +33,18 @@ func cmdRun(args []string) int {
 	dryRun := fs.Bool("dry-run", false, "print the expanded plan and exit")
 	tier := fs.String("tier", "all", "matrix slice: all (default), or a tier name from citrun.yaml tiers: (1=mandate, 2=flag-only)")
 	customStartup := fs.String("custom_startup_script", "", "path to a startup script run on each test VM before its tests (copied into every job dir)")
+	var rotation rotationOverride
+	fs.Var(&rotation, "rotation-index", "override v2 weekly rotation index (signed integer)")
 	fs.Parse(args)
 
+	planCreatedAt := time.Now()
 	cfg, err := LoadConfig(*configPath)
 	if err != nil {
 		log.Print(err)
+		return 2
+	}
+	if rotation.Provided && cfg.SchemaVersion != 2 {
+		log.Print("rotation-index requires schema_version 2")
 		return 2
 	}
 	if *tier != "all" && *tier != "" {
@@ -56,6 +63,14 @@ func cmdRun(args []string) int {
 	if *tier != "all" {
 		filter.Tier = *tier
 	}
+	if cfg.SchemaVersion == 2 {
+		epoch, _ := time.Parse("2006-01-02", cfg.V2.Rotation.Epoch)
+		week := WeekIndex(planCreatedAt, epoch)
+		if rotation.Provided {
+			week = rotation.Value
+		}
+		filter.RotationIndex = &week
+	}
 	jobs, err := ExpandJobs(cfg, filter)
 	if err != nil {
 		log.Print(err)
@@ -65,7 +80,29 @@ func cmdRun(args []string) int {
 		log.Print(err)
 		return 2
 	}
+	fullJobCount := len(jobs)
+	partial := len(filter.Configs)+len(filter.Images)+len(filter.Shapes)+len(filter.Suites) > 0 || (filter.Tier != "" && filter.Tier != "all")
+	if cfg.SchemaVersion == 2 {
+		full, err := ExpandV2(cfg, JobFilter{}, *filter.RotationIndex)
+		if err != nil {
+			log.Print(err)
+			return 2
+		}
+		fullJobCount = len(full)
+		log.Printf("v2 rotation_index=%d selected=%d/%d partial=%t", *filter.RotationIndex, len(jobs), fullJobCount, partial)
+		if len(jobs) == 0 && !(*dryRun) {
+			log.Print("No jobs match the selected filters/weekly sample. No assignments were rebalanced; no run was created.")
+			return 0
+		}
+	}
 	if *dryRun {
+		if cfg.SchemaVersion == 2 {
+			partial := len(filter.Configs)+len(filter.Images)+len(filter.Shapes)+len(filter.Suites) > 0 || (filter.Tier != "" && filter.Tier != "all")
+			if err := WriteV2Plan(os.Stdout, jobs, *filter.RotationIndex, partial); err != nil {
+				log.Print(err)
+				return 2
+			}
+		}
 		printPlan(jobs)
 		return 0
 	}
@@ -78,11 +115,22 @@ func cmdRun(args []string) int {
 		log.Print(err)
 		return 2
 	}
+	if cfg.SchemaVersion == 2 {
+		jobs, err = PrepareV2(context.Background(), cfg.DockerImage, jobs, ProbeManagerCapabilities, &googleImageResolver{}, startupRequired(*customStartup)...)
+		if err != nil {
+			log.Printf("v2 preflight: %v", err)
+			return 2
+		}
+	}
+
 	if err := os.MkdirAll(filepath.Join(dir, "jobs"), 0o755); err != nil {
 		log.Print(err)
 		return 2
 	}
-	raw, err := os.ReadFile(*configPath)
+	raw := cfg.SourceYAML
+	if cfg.SchemaVersion != 2 {
+		raw, err = os.ReadFile(*configPath)
+	}
 	if err != nil {
 		log.Print(err)
 		return 2
@@ -93,7 +141,18 @@ func cmdRun(args []string) int {
 	}
 
 	runID := filepath.Base(dir)
-	st := NewRunState(runID, time.Now(), jobs)
+	startedAt := time.Now()
+	if cfg.SchemaVersion == 2 {
+		startedAt = planCreatedAt
+	}
+	st := NewRunState(runID, startedAt, jobs)
+	if cfg.SchemaVersion == 2 {
+		st.Plan = &PlanMetadata{SchemaVersion: 2, RotationIndex: *filter.RotationIndex, CreatedAt: st.Started, SourceConfig: string(raw), Filters: filter, Partial: partial, FullJobCount: fullJobCount, SelectedJobCount: len(jobs)}
+		if err := SavePlan(dir, ResolvedPlan{Metadata: *st.Plan, Jobs: jobs}); err != nil {
+			log.Print(err)
+			return 2
+		}
+	}
 	if err := SaveState(dir, st); err != nil {
 		log.Print(err)
 		return 2

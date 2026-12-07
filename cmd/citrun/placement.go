@@ -10,6 +10,9 @@ import (
 // budgetKeysFor mirrors Scheduler.budgetKeys: CPUS always, plus the job's
 // BudgetKey where the region defines it.
 func budgetKeysFor(cfg *Config, job Job, region string) []string {
+	if len(job.CPUReservations) > 0 {
+		return explicitBudgetKeys(job)
+	}
 	keys := []string{"CPUS"}
 	if job.BudgetKey != "CPUS" {
 		if _, ok := cfg.Budgets.Regions[region][job.BudgetKey]; ok {
@@ -26,7 +29,7 @@ func regionUsable(cfg *Config, job Job, region string) int {
 	usable := -1
 	for _, key := range budgetKeysFor(cfg, job, region) {
 		limit := cfg.Budgets.Regions[region][key]
-		u := int(float64(limit) * cfg.SafetyFactor)
+		u := scaledCapacity(job, key, int(float64(limit)*cfg.SafetyFactor))
 		if usable == -1 || u < usable {
 			usable = u
 		}
@@ -50,6 +53,38 @@ func eligibleRegions(job Job) []string {
 	return regions
 }
 
+// cpuQuotaDiagnostic reports configured limits, not live project availability.
+// Each entry describes one actual reservation requirement in one region.
+type cpuQuotaDiagnostic struct {
+	Key                          string
+	Required, Configured, Usable int
+	Missing                      bool
+}
+
+func cpuQuotaDiagnostics(cfg *Config, job Job, region string) []cpuQuotaDiagnostic {
+	var diagnostics []cpuQuotaDiagnostic
+	for _, key := range budgetKeysFor(cfg, job, region) {
+		limit, present := cfg.Budgets.Regions[region][key]
+		diagnostics = append(diagnostics, cpuQuotaDiagnostic{Key: key, Required: cpuNeed(job, key), Configured: limit, Usable: int(float64(limit) * cfg.SafetyFactor), Missing: !present})
+	}
+	return diagnostics
+}
+func formatCPUQuotaDiagnostics(diagnostics []cpuQuotaDiagnostic) string {
+	parts := make([]string, 0, len(diagnostics))
+	for _, d := range diagnostics {
+		configured := fmt.Sprint(d.Configured)
+		if d.Missing {
+			configured = "missing"
+		}
+		text := fmt.Sprintf("%s: required=%d, configured=%s, usable=%d", d.Key, d.Required, configured, d.Usable)
+		if d.Missing || d.Usable < d.Required {
+			text += " (limiting)"
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "; ")
+}
+
 // ExcludedZone describes one shape×zone placement the scheduler silently
 // skips: the zone's region can never fit the job's CPUCost under the
 // configured budgets (mirrors fitsConfiguredBudget — live occupancy and quota
@@ -57,6 +92,7 @@ func eligibleRegions(job Job) []string {
 // candidates for removal from their zone_set, or for a budget increase on the
 // family key in that region.
 type ExcludedZone struct {
+	Quotas    []cpuQuotaDiagnostic // populated for explicit reservations; legacy rendering is unchanged
 	Shape     string
 	BudgetKey string
 	CPUCost   int
@@ -66,7 +102,7 @@ type ExcludedZone struct {
 	Missing   string         // family key absent from the region's budget row, "" if present
 }
 
-// excludedZones reports the unique shape×zone placements across a run's jobs
+// excludedZones reports unique shape/zone/reservation-profile placements across a run's jobs
 // that the scheduler excludes from every sweep, plus the count of jobs with
 // no feasible zone at all (validatePlaceable gates runs so this should stay
 // zero; it is reported defensively for states built before that gate).
@@ -86,6 +122,9 @@ func excludedZones(cfg *Config, st *RunState) (excl []ExcludedZone, zeroFit int)
 				continue
 			}
 			key := j.Shape + "|" + z
+			if len(j.CPUReservations) > 0 {
+				key += fmt.Sprintf("|%d|%v", j.CPUCost, CPURequirements(j))
+			}
 			if seen[key] {
 				continue
 			}
@@ -97,7 +136,9 @@ func excludedZones(cfg *Config, st *RunState) (excl []ExcludedZone, zeroFit int)
 			for _, k := range budgetKeysFor(cfg, j, r) {
 				e.Usable[k] = int(float64(cfg.Budgets.Regions[r][k]) * cfg.SafetyFactor)
 			}
-			if _, ok := cfg.Budgets.Regions[r][j.BudgetKey]; !ok && j.BudgetKey != "CPUS" {
+			if len(j.CPUReservations) > 0 {
+				e.Quotas = cpuQuotaDiagnostics(cfg, j, r)
+			} else if _, ok := cfg.Budgets.Regions[r][j.BudgetKey]; !ok && j.BudgetKey != "CPUS" {
 				e.Missing = j.BudgetKey
 			}
 			excl = append(excl, e)
@@ -110,7 +151,10 @@ func excludedZones(cfg *Config, st *RunState) (excl []ExcludedZone, zeroFit int)
 		if excl[i].Shape != excl[k].Shape {
 			return excl[i].Shape < excl[k].Shape
 		}
-		return excl[i].Zone < excl[k].Zone
+		if excl[i].Zone != excl[k].Zone {
+			return excl[i].Zone < excl[k].Zone
+		}
+		return formatCPUQuotaDiagnostics(excl[i].Quotas) < formatCPUQuotaDiagnostics(excl[k].Quotas)
 	})
 	return excl, zeroFit
 }
@@ -163,6 +207,11 @@ func validatePlaceable(cfg *Config, jobs []Job) error {
 			mins = []string{"(no eligible regions)"}
 		}
 		fmt.Fprintf(&sb, "  %s: CPUCost=%d, usable minimums: %s\n", b.job.ID, b.job.CPUCost, strings.Join(mins, ", "))
+		if len(b.job.CPUReservations) > 0 {
+			for _, region := range b.regions {
+				fmt.Fprintf(&sb, "    region=%s: %s\n", region, formatCPUQuotaDiagnostics(cpuQuotaDiagnostics(cfg, b.job, region)))
+			}
+		}
 	}
 	return fmt.Errorf("%s", sb.String())
 }

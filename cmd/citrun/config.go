@@ -2,7 +2,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -42,11 +45,12 @@ type Shape struct {
 }
 
 type Suite struct {
-	VMs      int      `yaml:"vms"`
-	Networks int      `yaml:"networks"`
-	Subnets  int      `yaml:"subnets"`
-	Timeout  Duration `yaml:"timeout"`
-	Est      Duration `yaml:"est"`
+	ManagerArgs []string `yaml:"manager_args"`
+	VMs         int      `yaml:"vms"`
+	Networks    int      `yaml:"networks"`
+	Subnets     int      `yaml:"subnets"`
+	Timeout     Duration `yaml:"timeout"`
+	Est         Duration `yaml:"est"`
 }
 
 type MatrixConfig struct {
@@ -135,6 +139,9 @@ type Retries struct {
 }
 
 type Config struct {
+	SourceYAML      []byte                 `yaml:"-"`
+	SchemaVersion   int                    `yaml:"schema_version"`
+	V2              *ConfigV2              `yaml:"-"`
 	Project         string                 `yaml:"project"`
 	ImagePrefix     string                 `yaml:"image_prefix"`
 	DockerImage     string                 `yaml:"docker_image"`
@@ -157,15 +164,63 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	var cfg Config
-	// -1 marks "absent"; yaml.v3 only overwrites fields present in the
-	// document, so an explicit `safety_factor: 0` survives decode and is
-	// rejected by Validate(), while an omitted field is defaulted below.
-	cfg.SafetyFactor = -1
-	dec := yaml.NewDecoder(strings.NewReader(string(raw)))
-	dec.KnownFields(true)
-	if err := dec.Decode(&cfg); err != nil {
+	var root yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&root); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("%s: expected exactly one YAML document", path)
+	}
+	if len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("%s: config must be a mapping", path)
+	}
+
+	version := 1
+	if n := yamlField(root.Content[0], "schema_version"); n != nil {
+		if n.Tag != "!!int" {
+			return nil, fmt.Errorf("schema_version must be an integer")
+		}
+		if err := n.Decode(&version); err != nil {
+			return nil, err
+		}
+	}
+	if version != 1 && version != 2 {
+		return nil, fmt.Errorf("unsupported schema_version %d", version)
+	}
+	var v2 *ConfigV2
+	if version == 2 {
+		if err := uniqueYAML(root.Content[0]); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		v2, err = extractV2(root.Content[0])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	var cfg Config
+	cfg.SafetyFactor = -1
+	if version == 2 {
+		cfg.SafetyFactor = 1.0
+	}
+	normalized, err := yaml.Marshal(&root)
+	if err != nil {
+		return nil, err
+	}
+	strict := yaml.NewDecoder(bytes.NewReader(normalized))
+	strict.KnownFields(true)
+	if err := strict.Decode(&cfg); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	cfg.SchemaVersion = version
+	cfg.V2 = v2
+	if version == 1 {
+		for name, su := range cfg.Suites {
+			if su.ManagerArgs != nil {
+				return nil, fmt.Errorf("suite %s: manager_args requires schema_version 2", name)
+			}
+		}
 	}
 	if cfg.DockerImage == "" {
 		cfg.DockerImage = "cloud-image-tests"
@@ -173,8 +228,11 @@ func LoadConfig(path string) (*Config, error) {
 	if cfg.ContainerCap == 0 {
 		cfg.ContainerCap = 80
 	}
-	if cfg.SafetyFactor == -1 {
+	if cfg.SafetyFactor == -1 && version == 1 {
 		cfg.SafetyFactor = 0.8
+		if version == 2 {
+			cfg.SafetyFactor = 1.0
+		}
 	}
 	// Retry caps of 0 are meaningless, so zero doubles as "absent" (no
 	// sentinel needed, unlike safety_factor above).
@@ -199,6 +257,12 @@ func LoadConfig(path string) (*Config, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if version == 2 {
+		if err := ValidateV2(&cfg); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	cfg.SourceYAML = append([]byte(nil), raw...)
 	return &cfg, nil
 }
 
@@ -235,7 +299,7 @@ func (c *Config) Validate() error {
 	if c.Retries.CooldownBase <= 0 {
 		return fmt.Errorf("retries.cooldown_base must be > 0, got %v", c.Retries.CooldownBase)
 	}
-	if c.SafetyFactor <= 0 || c.SafetyFactor > 1 {
+	if c.SafetyFactor <= 0 || c.SafetyFactor > 1 || (c.SchemaVersion == 2 && math.IsNaN(c.SafetyFactor)) {
 		return fmt.Errorf("safety_factor must be in (0,1], got %v", c.SafetyFactor)
 	}
 	for name, zones := range c.ZoneSets {

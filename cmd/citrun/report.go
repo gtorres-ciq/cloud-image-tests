@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"encoding/xml"
 	"flag"
 	"fmt"
@@ -94,8 +95,18 @@ func attemptZones(attempts []Attempt) []string {
 func BuildReport(st *RunState, runDir string, topN int) (string, string) {
 	var md strings.Builder
 	fmt.Fprintf(&md, "# citrun report: %s\n\n", st.RunID)
+	if st.Plan != nil && st.Plan.SchemaVersion == 2 {
+		fmt.Fprintf(&md, "Schema v2; rotation index: %d. [Frozen execution plan](plan.json) records image versions, arguments and reservations.\n\n", st.Plan.RotationIndex)
+		if st.Plan.Partial {
+			fmt.Fprintf(&md, "Partial coverage: %d of %d planned jobs selected; %d omitted by filters/tier. Filters: %+v\n\n", st.Plan.SelectedJobCount, st.Plan.FullJobCount, st.Plan.FullJobCount-st.Plan.SelectedJobCount, st.Plan.Filters)
+		}
+
+	}
 	fmt.Fprintln(&md, "[NVIDIA kmod smoke summary](nvidia-kmod-summary.md)")
 	writePerConfigSummary(&md, st)
+	if st.Plan != nil && st.Plan.SchemaVersion == 2 {
+		writeV2ExecutionEvidence(&md, st, runDir)
+	}
 	writeRealFailures(&md, st, runDir)
 	writeInfraFailures(&md, st)
 	writeSlowestPassed(&md, st, topN)
@@ -285,7 +296,12 @@ func writeCountSection(md *strings.Builder, header string, counts map[string]int
 func buildCSV(st *RunState, runDir string) string {
 	var sb strings.Builder
 	w := csv.NewWriter(&sb)
-	w.Write([]string{"config", "image", "shape", "suite", "status", "attempts", "wall_seconds", "zones", "reason"})
+	header := []string{"config", "image", "shape", "suite", "status", "attempts", "wall_seconds", "zones", "reason"}
+	v2 := st.Plan != nil && st.Plan.SchemaVersion == 2
+	if v2 {
+		header = append(header, "rotation_index", "variant", "group", "resolved_image", "manager_args", "cpu_requirements", "executed_tests", "skipped_tests", "execution_evidence", "source_image", "image_resolution")
+	}
+	w.Write(header)
 	for _, id := range st.Order {
 		rec := st.Jobs[id]
 		wall := int(math.Round(attemptWallSum(rec.Attempts)))
@@ -312,13 +328,56 @@ func buildCSV(st *RunState, runDir string) string {
 				reason = rec.Attempts[n-1].Detail
 			}
 		}
-		w.Write([]string{
-			rec.Job.Config, rec.Job.BaseImage, rec.Job.Shape, rec.Job.Suite,
-			string(rec.Status), strconv.Itoa(len(rec.Attempts)), strconv.Itoa(wall), zones, reason,
-		})
+		row := []string{rec.Job.Config, rec.Job.BaseImage, rec.Job.Shape, rec.Job.Suite, string(rec.Status), strconv.Itoa(len(rec.Attempts)), strconv.Itoa(wall), zones, reason}
+		if v2 {
+			args, _ := json.Marshal(rec.Job.ManagerArgs)
+			cpus, _ := json.Marshal(CPURequirements(rec.Job))
+			sourceImage := rec.Job.SourceImage
+			if sourceImage == "" {
+				sourceImage = rec.Job.Image
+			}
+			resolvedImage := rec.Job.Image
+			resolution := "resolved"
+			if !isConcreteReportImage(resolvedImage) {
+				resolvedImage = ""
+				resolution = "unresolved"
+				if rec.Status == StatusQuarantined || rec.Job.Quarantined != "" {
+					resolution = "deferred"
+				}
+			}
+			row = append(row, strconv.FormatInt(st.Plan.RotationIndex, 10), rec.Job.Variant, rec.Job.Group, resolvedImage, string(args), string(cpus))
+			evidence := v2JUnitEvidence(runDir, id)
+			label := "unknown"
+			if evidence.Known {
+				label = "executed"
+				if evidence.Executed == 0 && evidence.Skipped > 0 {
+					label = "all-skipped"
+				}
+			}
+			row = append(row, strconv.Itoa(evidence.Executed), strconv.Itoa(evidence.Skipped), label, sourceImage, resolution)
+
+		}
+		w.Write(row)
 	}
 	w.Flush()
 	return sb.String()
+}
+
+// isConcreteReportImage recognizes concrete image resource references without
+// looking up images or claiming that their existence has been verified.
+func isConcreteReportImage(image string) bool {
+	path := image
+	for _, prefix := range []string{"https://www.googleapis.com/compute/v1/", "https://compute.googleapis.com/compute/v1/"} {
+		if strings.HasPrefix(path, prefix) {
+			path = strings.TrimPrefix(path, prefix)
+			break
+		}
+	}
+	if strings.ContainsAny(path, "?# \t\r\n") {
+		return false
+	}
+	parts := strings.Split(path, "/")
+	return len(parts) == 5 && parts[0] == "projects" && parts[1] != "" && parts[2] == "global" && parts[3] == "images" && parts[4] != ""
 }
 
 // writeReportFiles renders the report and writes report.md and report.csv
@@ -357,4 +416,66 @@ func cmdReport(args []string) int {
 		return 2
 	}
 	return 0
+}
+
+// Job pass/fail retains retry compatibility; JUnit evidence separately describes
+// whether the tests actually executed or were skipped by their suite setup.
+type executionEvidence struct {
+	Executed, Skipped int
+	Known             bool
+}
+
+func v2JUnitEvidence(runDir, id string) executionEvidence {
+	raw, err := os.ReadFile(filepath.Join(runDir, "jobs", id, "junit.xml"))
+	if err != nil {
+		return executionEvidence{}
+	}
+	type testCase struct {
+		Skipped *struct{} `xml:"skipped"`
+	}
+	var doc struct {
+		Cases  []testCase `xml:"testcase"`
+		Suites []struct {
+			Cases []testCase `xml:"testcase"`
+		} `xml:"testsuite"`
+	}
+	if xml.Unmarshal(raw, &doc) != nil {
+		return executionEvidence{}
+	}
+	cases := doc.Cases
+	for _, suite := range doc.Suites {
+		cases = append(cases, suite.Cases...)
+	}
+	e := executionEvidence{Known: len(cases) > 0}
+	for _, tc := range cases {
+		if tc.Skipped != nil {
+			e.Skipped++
+		} else {
+			e.Executed++
+		}
+	}
+	return e
+}
+func writeV2ExecutionEvidence(md *strings.Builder, st *RunState, runDir string) {
+	executed, skipped, unknown := 0, 0, 0
+	var allSkipped []string
+	for _, id := range st.Order {
+		rec := st.Jobs[id]
+		if rec.Status == StatusQuarantined {
+			continue
+		}
+		e := v2JUnitEvidence(runDir, id)
+		executed += e.Executed
+		skipped += e.Skipped
+		if !e.Known {
+			unknown++
+		}
+		if e.Known && e.Executed == 0 && e.Skipped > 0 {
+			allSkipped = append(allSkipped, id)
+		}
+	}
+	fmt.Fprintf(md, "## Execution evidence\n\nJUnit test cases: %d executed, %d skipped; %d non-quarantined jobs have unavailable evidence. Job status alone does not establish executed coverage.\n\n", executed, skipped, unknown)
+	if len(allSkipped) > 0 {
+		fmt.Fprintf(md, "All-skipped jobs (%d): %s\n\n", len(allSkipped), strings.Join(allSkipped, ", "))
+	}
 }

@@ -312,3 +312,50 @@ once the citrun migration was completed.)
   shape/family selector) entirely from `Job`/`Config` data. There is no
   citrun flag to inject an arbitrary extra argument into the manager
   invocation inside the container.
+
+## Matrix schema v2
+
+V1 remains supported without changing config files, job IDs or archived state.
+V2 requires `schema_version: 2`, named image_sets/hardware_groups and policy
+entries using all, one_per_image, each_group or one_image selection. The real
+acceptance fixture is `cmd/citrun/testdata/citrun-image-v2.yaml`, synchronized
+from gce-ciq-automation/configs/citrun-image-latest.yaml. The complete schema
+contract lives in gce-ciq-automation/docs/citrun-matrix-v2.md.
+
+```bash
+citrun run -config /path/to/citrun-image-latest.yaml -dry-run
+citrun run -config /path/to/citrun-image-latest.yaml
+citrun run -config /path/to/citrun-image-latest.yaml -images rocky-linux-9 -suites disk,network -rotation-index 0 -dry-run
+```
+
+V2 defaults safety_factor to 1.0; v1 retains 0.8. The override remains optional;
+there is no live quota discovery. Weekly rotation uses Monday UTC and is resolved
+once before filters. Named tiers are optional placement slices; tier all remains
+the default. V2 dry runs show every selected job, arguments, group, reservations
+and quarantine, but make no Docker/API calls. A live preflight validates manager
+flags and resolves active image families to pinned image URLs before any test
+workflows launch. Frozen YAML, plan.json and state.json retain execution choices.
+Resume and rerun-failed reuse these settings across week boundaries. A new run
+at an old rotation index reproduces hardware assignments, not historical family
+heads; use the archived run to retain its image versions.
+
+The twelve candidate C4 LSSD-metal jobs remain quarantined until their zones,
+actual quota and IDPF image eligibility are verified. Raising the safety factor
+does not remove quarantine. Cross-region self-selected suite resources and other
+quota dimensions still use estimates; this schema does not guarantee capacity.
+
+### V2 reporting details
+
+For explicit CPU reservations, placement errors and excluded-zone status show
+each actual quota family's required CPUs, configured budget, and usable budget
+after the safety factor, with missing or insufficient families marked limiting.
+Different reservation profiles on the same shape/zone remain separate diagnostic
+entries; identical profiles across images are deduplicated. These are configured
+limits, not live quota availability. Legacy v1 diagnostics are unchanged.
+
+V2 CSV reports append `source_image` and `image_resolution`. `resolved_image`
+is empty when an image family has not been pinned. Quarantined family references
+are retained in `source_image` with `image_resolution=deferred`; active unpinned
+families are marked `unresolved`. Concrete image references are marked `resolved`,
+including concrete images explicitly supplied for quarantined jobs. The v1 CSV
+columns remain unchanged.

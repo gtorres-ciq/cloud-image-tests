@@ -114,6 +114,7 @@ func buildDockerArgs(d *DockerExecutor, job Job, zone, jobDir string) []string {
 	if d.CustomStartupScript != "" {
 		args = append(args, "-custom_startup_script", "/curpath/startup.sh")
 	}
+	args = append(args, job.ManagerArgs...)
 	return args
 }
 

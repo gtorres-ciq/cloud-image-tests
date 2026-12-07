@@ -8,6 +8,13 @@ import (
 )
 
 type Job struct {
+	SchemaVersion                                            int              `json:",omitempty"`
+	RotationIndex                                            int64            `json:",omitempty"`
+	SourceImage                                              string           `json:",omitempty"`
+	Group                                                    string           `json:",omitempty"`
+	Variant                                                  string           `json:",omitempty"`
+	ManagerArgs                                              []string         `json:",omitempty"`
+	CPUReservations                                          []CPUReservation `json:",omitempty"`
 	ID, Config, Image, BaseImage, Shape, Suite, Family, Arch string
 	CPUCost                                                  int
 	BudgetKey, Series                                        string
@@ -18,6 +25,7 @@ type Job struct {
 }
 
 type JobFilter struct {
+	RotationIndex                   *int64
 	Configs, Images, Shapes, Suites []string
 	// Tier selects a named entry from cfg.Tiers ("" or "all" = full matrix).
 	Tier string
@@ -118,6 +126,9 @@ func applyQuarantine(cfg *Config, j *Job) {
 		if q.Suite != "" && !matchAny([]string{q.Suite}, j.Suite) {
 			continue
 		}
+		if j.SchemaVersion == 2 && strings.TrimSpace(q.Reason) == "" {
+			continue
+		}
 		j.Quarantined = q.Reason
 	}
 }
@@ -137,6 +148,9 @@ func tierZones(cfg *Config, tier, shapeName string) (zones []string, ok bool) {
 }
 
 func ExpandJobs(cfg *Config, f JobFilter) ([]Job, error) {
+	if cfg.SchemaVersion == 2 {
+		return ExpandV2(cfg, f, expansionWeek(cfg, f))
+	}
 	var jobs []Job
 	seen := map[string]bool{}
 	add := func(j Job) error {

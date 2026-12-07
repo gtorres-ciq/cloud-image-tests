@@ -115,6 +115,9 @@ func (s *Scheduler) queuedRemaining() int {
 // budget keys a job needs headroom in for a region: CPUS always, plus its
 // BudgetKey where the region defines it.
 func (s *Scheduler) budgetKeys(job Job, region string) []string {
+	if len(job.CPUReservations) > 0 {
+		return explicitBudgetKeys(job)
+	}
 	keys := []string{"CPUS"}
 	if job.BudgetKey != "CPUS" {
 		if _, ok := s.cfg.Budgets.Regions[region][job.BudgetKey]; ok {
@@ -137,6 +140,7 @@ func (s *Scheduler) headroom(job Job, region string) int {
 	h := 1 << 30
 	for _, key := range s.budgetKeys(job, region) {
 		free := s.allowed(region, key) - s.usedCPU[region][key]
+		free = scaledCapacity(job, key, free)
 		if free < h {
 			h = free
 		}
@@ -165,7 +169,7 @@ func avoidZone(rec *JobRecord) string {
 // regions are still part of a sweep; regions that can never fit are not.
 func (s *Scheduler) fitsConfiguredBudget(job Job, region string) bool {
 	for _, key := range s.budgetKeys(job, region) {
-		if int(float64(s.cfg.Budgets.Regions[region][key])*s.cfg.SafetyFactor) < job.CPUCost {
+		if int(float64(s.cfg.Budgets.Regions[region][key])*s.cfg.SafetyFactor) < cpuNeed(job, key) {
 			return false
 		}
 	}
@@ -198,7 +202,18 @@ func (s *Scheduler) pickZone(job Job, avoid string) string {
 				continue
 			}
 			r := zoneRegion(z)
-			if until := s.st.Cooldowns["quota|"+job.BudgetKey+"|"+r]; now.Before(until) {
+			cooling := false
+			quotaKeys := []string{job.BudgetKey}
+			if len(job.CPUReservations) > 0 {
+				quotaKeys = explicitBudgetKeys(job)
+			}
+			for _, key := range quotaKeys {
+				if now.Before(s.st.Cooldowns["quota|"+key+"|"+r]) {
+					cooling = true
+					break
+				}
+			}
+			if cooling {
 				continue
 			}
 			if len(regions[r]) == 0 {
@@ -250,7 +265,7 @@ func (s *Scheduler) charge(job Job, region string, sign int) {
 		s.usedCPU[region] = map[string]int{}
 	}
 	for _, key := range s.budgetKeys(job, region) {
-		s.usedCPU[region][key] += sign * job.CPUCost
+		s.usedCPU[region][key] += sign * cpuNeed(job, key)
 	}
 	s.usedNets += sign * job.Networks
 	s.usedSubnets += sign * job.Subnets
@@ -362,8 +377,14 @@ func (s *Scheduler) handleCompletion(c completion) {
 	case ClassStockout:
 		s.recordStockout(rec, c.zone)
 	case ClassQuota:
-		s.bumpCooldown("quota|"+rec.Job.BudgetKey, zoneRegion(c.zone))
-		s.quotaPenalty[rec.Job.BudgetKey+"|"+zoneRegion(c.zone)] = s.clock.Now().Add(quotaPenaltyDur)
+		keys := []string{rec.Job.BudgetKey}
+		if len(rec.Job.CPUReservations) > 0 {
+			keys = explicitBudgetKeys(rec.Job)
+		}
+		for _, key := range keys {
+			s.bumpCooldown("quota|"+key, zoneRegion(c.zone))
+			s.quotaPenalty[key+"|"+zoneRegion(c.zone)] = s.clock.Now().Add(quotaPenaltyDur)
+		}
 		rec.Status = requeueOr(ClassQuota, s.cfg.Retries.Quota)
 	case ClassTimeout:
 		rec.Status = requeueOr(ClassTimeout, s.cfg.Retries.Timeout)
