@@ -92,7 +92,7 @@ var x86shapes = map[string]*shape{
 		name:            "c4-highmem-192",
 		cpu:             192,
 		mem:             1488,
-		numa:            2,
+		numa:            4,
 		zone:            "us-east4-a",
 		disks:           []*compute.Disk{{Name: "C4", Type: imagetest.HyperdiskBalanced, Zone: "us-east4-a"}},
 		quota:           &daisy.QuotaAvailable{Metric: "CPUS", Units: 192, Region: "us-east4"},

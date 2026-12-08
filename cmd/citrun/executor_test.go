@@ -341,3 +341,18 @@ func TestClearAttemptJUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestQuotaDiagnosticKeepsRegion(t *testing.T) {
+	detail := "QUOTA_EXCEEDED\nMessage: Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded. Limit: 0.0 in region us-east5."
+	got := firstMatch([]byte(detail), quotaRe)
+	if got != detail {
+		t.Fatalf("quota context truncated: %q", got)
+	}
+}
+
+func TestInfrastructureDiagnosticStopsAtJUnitBoundary(t *testing.T) {
+	got := firstMatch([]byte(`QUOTA_EXCEEDED Message: quota exhausted in us-east5]]></failure></testcase><testcase name="unrelated">`), quotaRe)
+	if got != "QUOTA_EXCEEDED Message: quota exhausted in us-east5" {
+		t.Fatalf("unrelated XML leaked into diagnostic: %q", got)
+	}
+}

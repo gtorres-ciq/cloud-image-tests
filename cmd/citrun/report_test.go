@@ -103,3 +103,76 @@ func TestWriteReportFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestReportReadableDiagnostics(t *testing.T) {
+	st, dir := reportFixture(t)
+	st.Jobs["infra_1"].Job.Shape = "z4d-highmem-16-standardlssd"
+	st.Jobs["infra_1"].Attempts = []Attempt{{Zone: "us-east5-b", Result: ClassQuota, Detail: "QUOTA_EXCEEDED\nMessage: Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded. Limit: 0.0 in region us-east5"}}
+	second := *st.Jobs["infra_1"]
+	second.Job.ID = "opaque-second"
+	second.Job.Suite = "metadata"
+	st.Jobs[second.Job.ID] = &second
+	st.Order = append(st.Order, second.Job.ID)
+	md, _ := BuildReport(st, dir, 5)
+	for _, want := range []string{"passed 1", "test failures 2", "infrastructure failures 2", "quarantined 1", "TestNIC", "net / img / shp", "2 jobs", "LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY", "us-east5", "9m 0s", "7m 0s", "2m 0s", "Passed after infrastructure retries", "1 stockout", "passed in us-central1-c"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in report:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "- ssh_1:") || strings.Contains(md, "## Flakes") {
+		t.Error("opaque labels or misleading flakes heading remain")
+	}
+	if strings.Count(md, "Limit: 0.0") != 1 {
+		t.Error("same quota diagnostic should be shown once per cause")
+	}
+}
+
+func TestReportRetryCategories(t *testing.T) {
+	st, dir := reportFixture(t)
+	st.Jobs["ssh_1"].Attempts[0].Result = ClassFail
+	md, _ := BuildReport(st, dir, 5)
+	if !strings.Contains(md, "Passed after test retries") || !strings.Contains(md, "1 fail") {
+		t.Fatal(md)
+	}
+	infra := strings.Split(strings.Split(md, "## Passed after infrastructure retries")[1], "##")[0]
+	if strings.Contains(infra, "ssh / img") {
+		t.Fatal("test retry mislabeled as infrastructure retry")
+	}
+}
+
+func TestReportSeparatesSkippedEvidence(t *testing.T) {
+	st, dir := reportFixture(t)
+	st.Plan = &PlanMetadata{SchemaVersion: 2}
+	for _, id := range []string{"ssh_1", "infra_1"} {
+		d := filepath.Join(dir, "jobs", id)
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "junit.xml"), []byte(`<testsuites><testsuite><testcase name="one"><skipped/></testcase></testsuite></testsuites>`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	md, _ := BuildReport(st, dir, 5)
+	for _, want := range []string{"All-skipped jobs (1)", "ssh / img / shp", "Infrastructure-blocked jobs (1)", "Quarantined jobs (1)", "known bad"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q: %s", want, md)
+		}
+	}
+}
+
+func TestGroupedQuotaPreservesDistinctLimits(t *testing.T) {
+	st, dir := reportFixture(t)
+	first := st.Jobs["infra_1"]
+	first.Attempts = []Attempt{{Zone: "us-east5-b", Result: ClassQuota, Detail: "Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded. Limit: 0 in region us-east5"}}
+	second := *first
+	second.Job.ID = "another"
+	second.Attempts = []Attempt{{Zone: "us-east5-c", Result: ClassQuota, Detail: "Quota 'LOCAL_SSD_TOTAL_GB_PER_VM_FAMILY' exceeded. Limit: 3500 in region us-east5"}}
+	st.Order = append(st.Order, "another")
+	st.Jobs["another"] = &second
+	md, _ := BuildReport(st, dir, 5)
+	for _, want := range []string{"2 jobs", "Limit: 0", "Limit: 3500"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

@@ -116,3 +116,93 @@ func buildNVIDIASummary(st *RunState, runDir string) string {
 	}
 	return b.String()
 }
+
+// writeNVIDIAOverview keeps the console useful without expanding every module's
+// package/path details. It shares the latest-attempt evidence rules with the
+// detailed artifact and never infers tested versions from the image name.
+func writeNVIDIAOverview(b *strings.Builder, st *RunState, runDir string) {
+	var jobs []*JobRecord
+	passed, blocked, confirmed := 0, 0, 0
+	for _, id := range st.Order {
+		rec := st.Jobs[id]
+		if rec.Job.Suite != "nvidiasmoke" {
+			continue
+		}
+		jobs = append(jobs, rec)
+		e := nvidiaEvidence(runDir, id, rec)
+		if rec.Status == StatusPassed {
+			passed++
+		}
+		if rec.Status == StatusFailedInfra && e == nil {
+			blocked++
+		}
+		if rec.Status == StatusPassed && e != nil && nvidiaEvidenceComplete(e) && nvidiaVersionMatch(e) == "match" {
+			confirmed++
+		}
+	}
+	fmt.Fprint(b, "## NVIDIA smoke coverage\n\n")
+	if len(jobs) == 0 {
+		fmt.Fprint(b, "No NVIDIA smoke jobs selected.\n\n")
+		return
+	}
+	fmt.Fprintf(b, "%d selected; %d passed jobs; %d blocked with no current guest evidence; %d with confirmed version matches and successful smoke coverage.\n\n", len(jobs), passed, blocked, confirmed)
+	fmt.Fprint(b, "| Job | Kernel | GPU / driver | Module: installed → loaded | Version check | Outcome |\n|---|---|---|---|---|---|\n")
+	for _, rec := range jobs {
+		e := nvidiaEvidence(runDir, rec.Job.ID, rec)
+		outcome := string(rec.Status)
+		if e == nil {
+			if rec.Status == StatusFailedInfra && len(rec.Attempts) > 0 {
+				outcome += " / " + rec.Attempts[len(rec.Attempts)-1].Result
+			}
+			fmt.Fprintf(b, "| %s | unknown | unknown | unknown | missing evidence | %s |\n", jobLink(rec.Job), markdownCell(outcome))
+			continue
+		}
+		var versions []string
+		for _, m := range e.Modules {
+			versions = append(versions, markdownCell(m.Name)+": "+markdownCell(m.Installed)+" → "+markdownCell(m.Loaded))
+		}
+		if len(versions) == 0 {
+			versions = append(versions, "unknown")
+		}
+		if e.Error != "" {
+			outcome += " / " + e.Error
+		}
+		fmt.Fprintf(b, "| %s | %s | %s / %s | %s | %s | %s |\n", jobLink(rec.Job), markdownCell(e.Kernel), markdownCell(e.GPU), markdownCell(e.Driver), strings.Join(versions, "<br>"), nvidiaVersionMatch(e), markdownCell(outcome))
+	}
+	fmt.Fprint(b, "\n[NVIDIA module packages, paths, resolved images and JUnit evidence](nvidia-kmod-summary.md)\n\n")
+}
+
+func nvidiaVersionMatch(e *smoke.Evidence) string {
+	if len(e.Modules) == 0 {
+		return "unknown"
+	}
+	missing := e.Driver == ""
+	for _, m := range e.Modules {
+		if m.Installed == "" || m.Loaded == "" {
+			missing = true
+			continue
+		}
+		if m.Installed != m.Loaded || (e.Driver != "" && m.Loaded != e.Driver) {
+			return "MISMATCH"
+		}
+	}
+	if missing {
+		return "unknown"
+	}
+	return "match"
+}
+
+// A successful job with partial observations still does not establish complete
+// smoke coverage. Both modules checked by the guest must have provenance.
+func nvidiaEvidenceComplete(e *smoke.Evidence) bool {
+	if e.Error != "" || e.Image == "" || e.Kernel == "" || e.GPU == "" {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, m := range e.Modules {
+		if m.Path != "" && strings.HasPrefix(m.Package, "kmod-nvidia-") {
+			seen[m.Name] = true
+		}
+	}
+	return seen["nvidia"] && seen["nvidia_uvm"]
+}

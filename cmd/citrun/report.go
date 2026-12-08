@@ -102,13 +102,14 @@ func BuildReport(st *RunState, runDir string, topN int) (string, string) {
 		}
 
 	}
-	fmt.Fprintln(&md, "[NVIDIA kmod smoke summary](nvidia-kmod-summary.md)")
+	writeRunOverview(&md, st)
+	writeNVIDIAOverview(&md, st, runDir)
+	writeRealFailures(&md, st, runDir)
+	writeInfraFailures(&md, st)
 	writePerConfigSummary(&md, st)
 	if st.Plan != nil && st.Plan.SchemaVersion == 2 {
 		writeV2ExecutionEvidence(&md, st, runDir)
 	}
-	writeRealFailures(&md, st, runDir)
-	writeInfraFailures(&md, st)
 	writeSlowestPassed(&md, st, topN)
 	writeFlakes(&md, st)
 	writeStockouts(&md, st)
@@ -157,15 +158,12 @@ func writeRealFailures(md *strings.Builder, st *RunState, runDir string) {
 		if detail == "" {
 			detail = "(no junit failure message found)"
 		}
-		fmt.Fprintf(md, "- %s (%s/%s/%s/%s): %s\n", id, rec.Job.Config, rec.Job.BaseImage, rec.Job.Shape, rec.Job.Suite, detail)
+		fmt.Fprintf(md, "- %s: **%s** — %s ([JUnit](jobs/%s/junit.xml))\n", jobLink(rec.Job), markdownCell(strings.Join(names, ", ")), failureSummary(detail), id)
 		switch {
 		case len(names) > 1:
-			for _, n := range names {
-				fmt.Fprintf(md, "    %s\n", n)
-			}
 			fmt.Fprintf(md, "    (%d failed tests)\n", len(names))
 		case len(names) == 1:
-			// Single failing testcase already named in the detail line.
+			// Single failing testcase is explicitly named above.
 		default:
 			fmt.Fprintln(md, "    (no junit failure details)")
 		}
@@ -177,25 +175,7 @@ func writeRealFailures(md *strings.Builder, st *RunState, runDir string) {
 }
 
 func writeInfraFailures(md *strings.Builder, st *RunState) {
-	fmt.Fprintf(md, "## Infra Failures\n\n")
-	found := false
-	for _, id := range st.Order {
-		rec := st.Jobs[id]
-		if rec.Status != StatusFailedInfra {
-			continue
-		}
-		found = true
-		var result, detail string
-		if n := len(rec.Attempts); n > 0 {
-			last := rec.Attempts[n-1]
-			result, detail = last.Result, last.Detail
-		}
-		fmt.Fprintf(md, "- %s (%s/%s/%s/%s): %s %s\n", id, rec.Job.Config, rec.Job.BaseImage, rec.Job.Shape, rec.Job.Suite, result, detail)
-	}
-	if !found {
-		fmt.Fprintln(md, "none")
-	}
-	fmt.Fprintln(md)
+	writeGroupedInfraFailures(md, st)
 }
 
 func writeSlowestPassed(md *strings.Builder, st *RunState, topN int) {
@@ -219,38 +199,29 @@ func writeSlowestPassed(md *strings.Builder, st *RunState, topN int) {
 		jobs = jobs[:topN]
 	}
 
-	fmt.Fprintf(md, "## Slowest %d Passed Jobs\n\n", topN)
+	fmt.Fprintf(md, "## Slowest %d Passed Jobs\n\n", len(jobs))
+	fmt.Fprint(md, "Ranked by total attempt wall time. Final attempt includes provisioning and test execution; retry overhead excludes scheduler backoff.\n\n")
 	if len(jobs) == 0 {
 		fmt.Fprintln(md, "none")
 	}
 	for _, j := range jobs {
-		fmt.Fprintf(md, "- %s: %.0fs\n", j.id, j.sum)
+		rec := st.Jobs[j.id]
+		final := 0.0
+		if len(rec.Attempts) > 0 {
+			final = rec.Attempts[len(rec.Attempts)-1].WallSeconds
+		}
+		fmt.Fprintf(md, "- %s: **%s total**; %s final attempt; %s retry overhead.\n", jobLink(rec.Job), reportDuration(j.sum), reportDuration(final), reportDuration(j.sum-final))
 	}
 	fmt.Fprintln(md)
 }
 
 func writeFlakes(md *strings.Builder, st *RunState) {
-	fmt.Fprintf(md, "## Flakes\n\n")
-	found := false
-	for _, id := range st.Order {
-		rec := st.Jobs[id]
-		if rec.Status != StatusPassed || len(rec.Attempts) <= 1 {
-			continue
-		}
-		found = true
-		hist := make([]string, len(rec.Attempts))
-		for i, a := range rec.Attempts {
-			hist[i] = fmt.Sprintf("%s=%s", a.Zone, a.Result)
-		}
-		fmt.Fprintf(md, "- %s: %s\n", id, strings.Join(hist, ", "))
-	}
-	if !found {
-		fmt.Fprintln(md, "none")
-	}
-	fmt.Fprintln(md)
+	writeRetryCategory(md, st, false)
+	writeRetryCategory(md, st, true)
 }
 
 func writeStockouts(md *strings.Builder, st *RunState) {
+	fmt.Fprint(md, "Stockout counts below are allocation attempts, not distinct jobs.\n\n")
 	byRegion := map[string]int{}
 	byShape := map[string]int{}
 	byShapeRegion := map[string]int{}
@@ -458,10 +429,11 @@ func v2JUnitEvidence(runDir, id string) executionEvidence {
 }
 func writeV2ExecutionEvidence(md *strings.Builder, st *RunState, runDir string) {
 	executed, skipped, unknown := 0, 0, 0
-	var allSkipped []string
+	var allSkipped, blocked, quarantined []Job
 	for _, id := range st.Order {
 		rec := st.Jobs[id]
 		if rec.Status == StatusQuarantined {
+			quarantined = append(quarantined, rec.Job)
 			continue
 		}
 		e := v2JUnitEvidence(runDir, id)
@@ -470,12 +442,32 @@ func writeV2ExecutionEvidence(md *strings.Builder, st *RunState, runDir string) 
 		if !e.Known {
 			unknown++
 		}
+		if rec.Status == StatusFailedInfra && e.Executed == 0 {
+			blocked = append(blocked, rec.Job)
+			continue
+		}
 		if e.Known && e.Executed == 0 && e.Skipped > 0 {
-			allSkipped = append(allSkipped, id)
+			allSkipped = append(allSkipped, rec.Job)
 		}
 	}
 	fmt.Fprintf(md, "## Execution evidence\n\nJUnit test cases: %d executed, %d skipped; %d non-quarantined jobs have unavailable evidence. Job status alone does not establish executed coverage.\n\n", executed, skipped, unknown)
-	if len(allSkipped) > 0 {
-		fmt.Fprintf(md, "All-skipped jobs (%d): %s\n\n", len(allSkipped), strings.Join(allSkipped, ", "))
+	for _, section := range []struct {
+		name string
+		jobs []Job
+	}{
+		{"Infrastructure-blocked jobs", blocked}, {"All-skipped jobs", allSkipped}, {"Quarantined jobs", quarantined},
+	} {
+		fmt.Fprintf(md, "### %s (%d)\n\n", section.name, len(section.jobs))
+		for _, j := range section.jobs {
+			fmt.Fprintf(md, "- %s", jobLink(j))
+			if j.Quarantined != "" {
+				fmt.Fprintf(md, ": %s", markdownCell(j.Quarantined))
+			}
+			fmt.Fprintln(md)
+		}
+		if len(section.jobs) == 0 {
+			fmt.Fprintln(md, "none")
+		}
+		fmt.Fprintln(md)
 	}
 }
