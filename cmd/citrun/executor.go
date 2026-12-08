@@ -134,11 +134,20 @@ var (
 
 func firstMatch(b []byte, re *regexp.Regexp) string {
 	if loc := re.FindIndex(b); loc != nil {
-		end := loc[1] + 80
+		// Preserve quota metric, limit and location, which often follow the code.
+		end := loc[1] + 1024
 		if end > len(b) {
 			end = len(b)
 		}
-		return string(b[loc[0]:end])
+		detail := b[loc[0]:end]
+		// JUnit embeds the error in CDATA or a failure body. Do not include
+		// following testcases when retaining more diagnostic context.
+		for _, boundary := range []string{"]]>", "</failure>", "</error>"} {
+			if i := bytes.Index(detail, []byte(boundary)); i >= 0 {
+				detail = detail[:i]
+			}
+		}
+		return string(bytes.TrimSpace(detail))
 	}
 	return ""
 }
