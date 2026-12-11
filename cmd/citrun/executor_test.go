@@ -106,7 +106,7 @@ func TestNewDockerExecutorADCDetection(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(gcloudDir, "application_default_credentials.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := newDockerExecutor("p", "r1", "img", "")
+	d := newDockerExecutor("p", "r1", "img", "", nil)
 	if d.CredsDir != gcloudDir {
 		t.Errorf("ADC present: want CredsDir %q, got %q", gcloudDir, d.CredsDir)
 	}
@@ -115,12 +115,15 @@ func TestNewDockerExecutorADCDetection(t *testing.T) {
 	if err := os.Remove(filepath.Join(gcloudDir, "application_default_credentials.json")); err != nil {
 		t.Fatal(err)
 	}
-	d = newDockerExecutor("p", "r1", "img", "/startup.sh")
+	d = newDockerExecutor("p", "r1", "img", "/startup.sh", nil)
 	if d.CredsDir != "" {
 		t.Errorf("no ADC: want empty CredsDir, got %q", d.CredsDir)
 	}
 	if d.CustomStartupScript != "/startup.sh" {
 		t.Errorf("CustomStartupScript not propagated, got %q", d.CustomStartupScript)
+	}
+	if d.VMMetadataFiles != nil {
+		t.Errorf("VMMetadataFiles not propagated, got %v", d.VMMetadataFiles)
 	}
 }
 

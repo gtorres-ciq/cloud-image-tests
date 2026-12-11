@@ -219,6 +219,11 @@ type TestWorkflowOpts struct {
 	Subnet string
 	// CustomStartupScript is a path to a file containing a custom startup script.
 	CustomStartupScript string
+	// VMMetadataFiles maps metadata keys to file paths whose contents are set
+	// as instance metadata under that key on every test VM (e.g.
+	// repo-auth=/path for credentials a guest startup script fetches from the
+	// metadata server). Validated by ValidateVMMetadataKey.
+	VMMetadataFiles map[string]string
 }
 
 // TestWorkflow defines a test workflow which creates at least one test VM.
@@ -275,8 +280,22 @@ type TestWorkflow struct {
 	SetupFunc func(*TestWorkflow) error
 	// customStartupScriptContent is the content of the custom startup script file.
 	customStartupScriptContent string
+	// vmMetadata holds key -> content from opts.VMMetadataFiles; each entry is
+	// staged as instance metadata on every test VM. Contents are credentials
+	// by design — never log them.
+	vmMetadata map[string]string
 	// testSkipReasons stores per-test skip reasons for tests that are not run.
 	testSkipReasons map[string]string
+}
+
+// applyVMMetadata stages user-provided metadata files (see
+// TestWorkflowOpts.VMMetadataFiles) onto an instance's metadata map. Call it
+// BEFORE framework metadata (_test_* keys, sources) so framework keys always
+// win on collision.
+func (t *TestWorkflow) applyVMMetadata(md map[string]string) {
+	for k, v := range t.vmMetadata {
+		md[k] = v
+	}
 }
 
 func (t *TestWorkflow) setInstanceTestMetadata(instance *daisy.Instance, suffix string) {
@@ -343,6 +362,8 @@ func (t *TestWorkflow) addNewVMStep(disks []*compute.Disk, instanceParams *daisy
 			instance.Metadata["startup-script"] = t.customStartupScriptContent
 		}
 	}
+
+	t.applyVMMetadata(instance.Metadata)
 
 	t.setInstanceTestMetadata(instance, suffix)
 	t.skipWindowsStagingKMS(isWindows, instance)
@@ -426,6 +447,8 @@ func (t *TestWorkflow) appendCreateVMStep(disks []*compute.Disk, instanceParams 
 		}
 	}
 
+	t.applyVMMetadata(instance.Metadata)
+
 	t.setInstanceTestMetadata(instance, suffix)
 	t.skipWindowsStagingKMS(isWindows, instance)
 
@@ -504,6 +527,8 @@ func (t *TestWorkflow) appendCreateVMStepBeta(disks []*compute.Disk, instance *d
 			instance.Metadata["startup-script"] = t.customStartupScriptContent
 		}
 	}
+
+	t.applyVMMetadata(instance.Metadata)
 
 	instance.Metadata["_test_vmname"] = name
 	instance.Metadata["_test_package_url"] = "${SOURCESPATH}/testpackage"
@@ -1181,6 +1206,17 @@ func NewTestWorkflow(opts *TestWorkflowOpts, setupFunc func(*TestWorkflow) error
 		}
 		t.customStartupScriptContent = string(content)
 		log.Printf("Loaded custom startup script from %s (%d bytes)", opts.CustomStartupScript, len(content))
+	}
+
+	// Read VM metadata files if specified. Log keys only: contents are
+	// credentials by design.
+	if len(opts.VMMetadataFiles) > 0 {
+		md, err := LoadVMMetadataFiles(opts.VMMetadataFiles)
+		if err != nil {
+			return nil, err
+		}
+		t.vmMetadata = md
+		log.Printf("Loaded VM metadata file(s): %s", strings.Join(SortedVMMetadataKeys(md), ", "))
 	}
 
 	t.wf = daisy.New()
