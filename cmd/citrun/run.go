@@ -33,6 +33,8 @@ func cmdRun(args []string) int {
 	dryRun := fs.Bool("dry-run", false, "print the expanded plan and exit")
 	tier := fs.String("tier", "all", "matrix slice: all (default), or a tier name from citrun.yaml tiers: (1=mandate, 2=flag-only)")
 	customStartup := fs.String("custom_startup_script", "", "path to a startup script run on each test VM before its tests (copied into every job dir)")
+	var vmMetadata vmMetadataFilesFlag
+	fs.Var(&vmMetadata, "vm_metadata_file", vmMetadataFilesFlagUsage)
 	var rotation rotationOverride
 	fs.Var(&rotation, "rotation-index", "override v2 weekly rotation index (signed integer)")
 	fs.Parse(args)
@@ -116,7 +118,7 @@ func cmdRun(args []string) int {
 		return 2
 	}
 	if cfg.SchemaVersion == 2 {
-		jobs, err = PrepareV2(context.Background(), cfg.DockerImage, jobs, ProbeManagerCapabilities, &googleImageResolver{}, startupRequired(*customStartup)...)
+		jobs, err = PrepareV2(context.Background(), cfg.DockerImage, jobs, ProbeManagerCapabilities, &googleImageResolver{}, requiredRunnerOptions(*customStartup, vmMetadata)...)
 		if err != nil {
 			log.Printf("v2 preflight: %v", err)
 			return 2
@@ -157,7 +159,7 @@ func cmdRun(args []string) int {
 		log.Print(err)
 		return 2
 	}
-	code := executeRun(cfg, st, dir, *customStartup)
+	code := executeRun(cfg, st, dir, *customStartup, vmMetadata)
 	return code
 }
 
@@ -173,9 +175,9 @@ func runDirFresh(dir string) error {
 // userHome is a variable so tests can redirect HOME-based lookups.
 var userHome = os.UserHomeDir
 
-func executeRun(cfg *Config, st *RunState, dir, customStartup string) int {
+func executeRun(cfg *Config, st *RunState, dir, customStartup string, vmMetadata map[string]string) int {
 	start := time.Now()
-	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, customStartup)
+	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, customStartup, vmMetadata)
 	sched := NewScheduler(cfg, st, ex, realClock{}, dir)
 
 	admitCtx, stopAdmit := context.WithCancel(context.Background())

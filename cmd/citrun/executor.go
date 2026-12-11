@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"time"
 
+	imagetest "github.com/GoogleCloudPlatform/cloud-image-tests"
 	"github.com/jstemmer/go-junit-report/v2/junit"
 )
 
@@ -42,6 +43,11 @@ type DockerExecutor struct {
 	// passed to the manager via -custom_startup_script (e.g. the kernel-test
 	// startup script that updates test VMs to the kernel-under-test).
 	CustomStartupScript string
+	// VMMetadataFiles maps metadata keys to host file paths. Each file is
+	// copied into the job dir as <key> (mode 0600) and passed to the manager
+	// via -vm_metadata_file <key>=/curpath/<key>, which stages the content as
+	// instance metadata under <key> on every test VM.
+	VMMetadataFiles map[string]string
 }
 
 // newDockerExecutor returns an executor with CredsDir set when user ADC
@@ -49,19 +55,20 @@ type DockerExecutor struct {
 // buildDockerArgs omits the creds mount so the manager authenticates via the
 // GCE metadata server (requires running on an instance with a service
 // account that can create the test resources).
-func newDockerExecutor(project, runID, image, customStartup string) *DockerExecutor {
+func newDockerExecutor(project, runID, image, customStartup string, vmMeta map[string]string) *DockerExecutor {
 	home, err := userHome()
 	if err == nil {
 		adc := filepath.Join(home, ".config", "gcloud", "application_default_credentials.json")
 		if _, statErr := os.Stat(adc); statErr == nil {
 			return &DockerExecutor{Project: project, RunID: runID,
-				CredsDir: filepath.Dir(adc), Image: image, CustomStartupScript: customStartup}
+				CredsDir: filepath.Dir(adc), Image: image, CustomStartupScript: customStartup,
+				VMMetadataFiles: vmMeta}
 		}
 	}
 	log.Print("no ADC credentials found; using GCE metadata server auth " +
 		"(requires an instance service account with compute+storage access)")
 	return &DockerExecutor{Project: project, RunID: runID, Image: image,
-		CustomStartupScript: customStartup}
+		CustomStartupScript: customStartup, VMMetadataFiles: vmMeta}
 }
 
 func containerName(runID, jobID string) string {
@@ -113,6 +120,10 @@ func buildDockerArgs(d *DockerExecutor, job Job, zone, jobDir string) []string {
 	}
 	if d.CustomStartupScript != "" {
 		args = append(args, "-custom_startup_script", "/curpath/startup.sh")
+	}
+	// Sorted so generated args are deterministic (tests, job.log diffs).
+	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
+		args = append(args, "-vm_metadata_file", key+"=/curpath/"+key)
 	}
 	args = append(args, job.ManagerArgs...)
 	return args
@@ -296,6 +307,20 @@ func stageStartupScript(path, jobDir string) error {
 	return nil
 }
 
+// stageVMFile copies a VM metadata source file into the job dir under the
+// staged key name, so the manager container can read it at /curpath/<key>.
+// mode is 0600 for credentials.
+func stageVMFile(src, dst string, mode os.FileMode) error {
+	content, err := os.ReadFile(src)
+	if err != nil {
+		return fmt.Errorf("read VM metadata file: %w", err)
+	}
+	if err := os.WriteFile(dst, content, mode); err != nil {
+		return fmt.Errorf("stage VM metadata file: %w", err)
+	}
+	return nil
+}
+
 // clearAttemptJUnit prevents a provisioning failure on a retry from reusing
 // a previous attempt's successful result and kmod evidence.
 func clearAttemptJUnit(jobDir string) error {
@@ -318,6 +343,14 @@ func (d *DockerExecutor) Run(ctx context.Context, job Job, zone, jobDir string) 
 
 	if d.CustomStartupScript != "" {
 		if err := stageStartupScript(d.CustomStartupScript, jobDir); err != nil {
+			return Result{ClassError, err.Error()}
+		}
+	}
+
+	// Stage VM metadata files (credentials by design) as <key> with mode
+	// 0600; the manager passes the content to test VMs as metadata.
+	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
+		if err := stageVMFile(d.VMMetadataFiles[key], filepath.Join(jobDir, key), 0o600); err != nil {
 			return Result{ClassError, err.Error()}
 		}
 	}

@@ -55,12 +55,12 @@ echo "imagetestroot is $imagetestroot"
 
 cd $imagetestroot
 go mod download
-go build -o $outpath/wrapper.amd64 ./cmd/wrapper/main.go
-GOARCH=arm64 go build -o $outpath/wrapper.arm64 ./cmd/wrapper/main.go || exit 1
-go build -o $outpath/manager ./cmd/manager/main.go || exit 1
+go build -o $outpath/wrapper.amd64 ./cmd/wrapper
+GOARCH=arm64 go build -o $outpath/wrapper.arm64 ./cmd/wrapper || exit 1
+go build -o $outpath/manager ./cmd/manager || exit 1
 if [ "$arches" = "all" ]; then
-  GOOS=windows GOARCH=amd64 go build -o $outpath/wrapp64.exe ./cmd/wrapper/main.go || exit 1
-  GOOS=windows GOARCH=386 go build -o $outpath/wrapp32.exe ./cmd/wrapper/main.go || exit 1
+  GOOS=windows GOARCH=amd64 go build -o $outpath/wrapp64.exe ./cmd/wrapper || exit 1
+  GOOS=windows GOARCH=386 go build -o $outpath/wrapp32.exe ./cmd/wrapper || exit 1
 fi
 
 
