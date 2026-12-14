@@ -1,8 +1,9 @@
 // vm_metadata.go — -vm_metadata_file key=path flag for citrun.
 //
-// Repeated flag; each file is copied into every job dir (mode 0600) and
-// passed to the manager as -vm_metadata_file <key>=/curpath/<key>, which
-// stages the content as instance metadata under <key> on every test VM. The
+// Repeated flag; each file is bind-mounted read-only into every manager
+// container (outside the job dir, so it is never uploaded with the run dir)
+// and passed as -vm_metadata_file <key>=<mount path>, which stages the
+// content as instance metadata under <key> on every test VM. The
 // motivating use: dnf credentials for Pulp content-guarded repositories
 // (repo-auth=...), fetched by the guest startup script from the metadata
 // server.
