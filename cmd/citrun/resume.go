@@ -129,6 +129,8 @@ func cmdResume(args []string, onlyFailed bool) int {
 	customStartup := fs.String("custom_startup_script", "", "path to a startup script run on each test VM before its tests (copied into every job dir)")
 	var vmMetadata vmMetadataFilesFlag
 	fs.Var(&vmMetadata, "vm_metadata_file", vmMetadataFilesFlagUsage)
+	var vmScopes vmScopesFlag
+	fs.Var(&vmScopes, "vm_scope", vmScopesFlagUsage)
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		log.Print("usage: citrun resume|rerun-failed [--refresh-config] [--dry-run] <run-dir>")
@@ -159,12 +161,12 @@ func cmdResume(args []string, onlyFailed bool) int {
 			return 2
 		}
 		pending := pendingV2Jobs(st, onlyFailed)
-		if err := checkPlanArguments(context.Background(), cfg.DockerImage, pending, ProbeManagerCapabilities, requiredRunnerOptions(*customStartup, vmMetadata)...); err != nil {
+		if err := checkPlanArguments(context.Background(), cfg.DockerImage, pending, ProbeManagerCapabilities, requiredRunnerOptions(*customStartup, vmMetadata, vmScopes)...); err != nil {
 			log.Print(err)
 			return 2
 		}
 	}
-	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, *customStartup, vmMetadata)
+	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, *customStartup, vmMetadata, vmScopes)
 	if *refresh {
 		n, backup, err := refreshRunConfig(dir, st, cfg)
 		if err != nil {
@@ -180,7 +182,7 @@ func cmdResume(args []string, onlyFailed bool) int {
 		log.Print(err)
 		return 2
 	}
-	return executeRun(cfg, st, dir, *customStartup, vmMetadata)
+	return executeRun(cfg, st, dir, *customStartup, vmMetadata, vmScopes)
 }
 
 func pendingV2Jobs(st *RunState, onlyFailed bool) []Job {

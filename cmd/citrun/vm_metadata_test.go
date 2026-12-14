@@ -41,18 +41,18 @@ func TestVMMetadataFilesFlagSet(t *testing.T) {
 }
 
 func TestRequiredRunnerOptions(t *testing.T) {
-	if got := requiredRunnerOptions("", nil); got != nil {
+	if got := requiredRunnerOptions("", nil, nil); got != nil {
 		t.Errorf("no options: want nil, got %v", got)
 	}
-	if got := requiredRunnerOptions("/s.sh", nil); strings.Join(got, ",") != "custom_startup_script" {
+	if got := requiredRunnerOptions("/s.sh", nil, nil); strings.Join(got, ",") != "custom_startup_script" {
 		t.Errorf("startup only: got %v", got)
 	}
 	var f vmMetadataFilesFlag
 	_ = f.Set("repo-auth=/a")
-	if got := requiredRunnerOptions("", f); strings.Join(got, ",") != "vm_metadata_file" {
+	if got := requiredRunnerOptions("", f, nil); strings.Join(got, ",") != "vm_metadata_file" {
 		t.Errorf("metadata only: got %v", got)
 	}
-	if got := requiredRunnerOptions("/s.sh", f); strings.Join(got, ",") != "custom_startup_script,vm_metadata_file" {
+	if got := requiredRunnerOptions("/s.sh", f, nil); strings.Join(got, ",") != "custom_startup_script,vm_metadata_file" {
 		t.Errorf("both: got %v", got)
 	}
 }

@@ -224,6 +224,11 @@ type TestWorkflowOpts struct {
 	// repo-auth=/path for credentials a guest startup script fetches from the
 	// metadata server). Validated by ValidateVMMetadataKey.
 	VMMetadataFiles map[string]string
+	// VMScopes lists extra OAuth access scopes appended to every test VM
+	// (e.g. https://www.googleapis.com/auth/cloud-platform so a guest
+	// startup script can call Secret Manager with the instance identity).
+	// Validated by ValidateVMScope; duplicates are collapsed.
+	VMScopes []string
 }
 
 // TestWorkflow defines a test workflow which creates at least one test VM.
@@ -284,8 +289,32 @@ type TestWorkflow struct {
 	// staged as instance metadata on every test VM. Contents are credentials
 	// by design — never log them.
 	vmMetadata map[string]string
+	// vmScopes holds validated extra access scopes from opts.VMScopes,
+	// appended to every test VM alongside the storage scope.
+	vmScopes []string
 	// testSkipReasons stores per-test skip reasons for tests that are not run.
 	testSkipReasons map[string]string
+}
+
+// appendVMScope appends the user-requested access scopes (see
+// TestWorkflowOpts.VMScopes) to a VM's scopes, skipping scopes the framework
+// or the test suite already requested. Call it AFTER the framework's own
+// scope additions so the dedup sees them. Works for the regular and the beta
+// instance types, which share the scopes slice shape.
+func appendVMScope(existing []string, extra []string) []string {
+	for _, scope := range extra {
+		dup := false
+		for _, s := range existing {
+			if s == scope {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			existing = append(existing, scope)
+		}
+	}
+	return existing
 }
 
 // applyVMMetadata stages user-provided metadata files (see
@@ -344,6 +373,7 @@ func (t *TestWorkflow) addNewVMStep(disks []*compute.Disk, instanceParams *daisy
 	instance.Description = cleanerupper.CITDescription(instance.Description)
 	instance.Labels = cleanerupper.CITLabels(instance.Labels)
 	instance.Scopes = append(instance.Scopes, "https://www.googleapis.com/auth/devstorage.read_write")
+	instance.Scopes = appendVMScope(instance.Scopes, t.vmScopes)
 
 	for _, disk := range disks {
 		currentDisk := &compute.AttachedDisk{Source: disk.Name, AutoDelete: true}
@@ -418,6 +448,7 @@ func (t *TestWorkflow) appendCreateVMStep(disks []*compute.Disk, instanceParams 
 	instance.Description = cleanerupper.CITDescription(instance.Description)
 	instance.Labels = cleanerupper.CITLabels(instance.Labels)
 	instance.Scopes = append(instance.Scopes, "https://www.googleapis.com/auth/devstorage.read_write")
+	instance.Scopes = appendVMScope(instance.Scopes, t.vmScopes)
 	if t.matchesWorkflowMachineType(instance.MachineType) {
 		instance.ReservationAffinity = t.ReservationAffinity
 		if t.ReservationAffinity != nil && t.ReservationAffinity.ConsumeReservationType == "SPECIFIC_RESERVATION" && t.ReservationBound {
@@ -500,6 +531,7 @@ func (t *TestWorkflow) appendCreateVMStepBeta(disks []*compute.Disk, instance *d
 	instance.Description = cleanerupper.CITDescription(instance.Description)
 	instance.Labels = cleanerupper.CITLabels(instance.Labels)
 	instance.Scopes = append(instance.Scopes, "https://www.googleapis.com/auth/devstorage.read_write")
+	instance.Scopes = appendVMScope(instance.Scopes, t.vmScopes)
 	if t.matchesWorkflowMachineType(instance.MachineType) {
 		instance.ReservationAffinity = t.ReservationAffinityBeta
 		if t.ReservationAffinityBeta != nil && t.ReservationAffinityBeta.ConsumeReservationType == "SPECIFIC_RESERVATION" && t.ReservationBound {
@@ -1217,6 +1249,17 @@ func NewTestWorkflow(opts *TestWorkflowOpts, setupFunc func(*TestWorkflow) error
 		}
 		t.vmMetadata = md
 		log.Printf("Loaded VM metadata file(s): %s", strings.Join(SortedVMMetadataKeys(md), ", "))
+	}
+
+	// Validate extra access scopes (see TestWorkflowOpts.VMScopes).
+	for _, scope := range opts.VMScopes {
+		if err := ValidateVMScope(scope); err != nil {
+			return nil, err
+		}
+	}
+	t.vmScopes = append(t.vmScopes, opts.VMScopes...)
+	if len(t.vmScopes) > 0 {
+		log.Printf("Extra VM access scope(s): %s", strings.Join(t.vmScopes, ", "))
 	}
 
 	t.wf = daisy.New()
