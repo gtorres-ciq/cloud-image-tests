@@ -54,6 +54,9 @@ type DockerExecutor struct {
 	// <key>=vmMetadataMountDir/<key>, which stages the content as instance
 	// metadata under <key> on every test VM.
 	VMMetadataFiles map[string]string
+	// VMScopes are extra OAuth access scopes passed to the manager via
+	// repeated -vm_scope flags; the manager appends them to every test VM.
+	VMScopes []string
 }
 
 // newDockerExecutor returns an executor with CredsDir set when user ADC
@@ -61,20 +64,20 @@ type DockerExecutor struct {
 // buildDockerArgs omits the creds mount so the manager authenticates via the
 // GCE metadata server (requires running on an instance with a service
 // account that can create the test resources).
-func newDockerExecutor(project, runID, image, customStartup string, vmMeta map[string]string) *DockerExecutor {
+func newDockerExecutor(project, runID, image, customStartup string, vmMeta map[string]string, vmScopes []string) *DockerExecutor {
 	home, err := userHome()
 	if err == nil {
 		adc := filepath.Join(home, ".config", "gcloud", "application_default_credentials.json")
 		if _, statErr := os.Stat(adc); statErr == nil {
 			return &DockerExecutor{Project: project, RunID: runID,
 				CredsDir: filepath.Dir(adc), Image: image, CustomStartupScript: customStartup,
-				VMMetadataFiles: vmMeta}
+				VMMetadataFiles: vmMeta, VMScopes: vmScopes}
 		}
 	}
 	log.Print("no ADC credentials found; using GCE metadata server auth " +
 		"(requires an instance service account with compute+storage access)")
 	return &DockerExecutor{Project: project, RunID: runID, Image: image,
-		CustomStartupScript: customStartup, VMMetadataFiles: vmMeta}
+		CustomStartupScript: customStartup, VMMetadataFiles: vmMeta, VMScopes: vmScopes}
 }
 
 func containerName(runID, jobID string) string {
@@ -137,6 +140,9 @@ func buildDockerArgs(d *DockerExecutor, job Job, zone, jobDir string) []string {
 	// Sorted so generated args are deterministic (tests, job.log diffs).
 	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
 		args = append(args, "-vm_metadata_file", key+"="+vmMetadataMountDir+"/"+key)
+	}
+	for _, scope := range d.VMScopes {
+		args = append(args, "-vm_scope", scope)
 	}
 	args = append(args, job.ManagerArgs...)
 	return args

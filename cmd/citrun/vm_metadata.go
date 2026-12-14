@@ -46,13 +46,16 @@ const vmMetadataFilesFlagUsage = "key=path file staged onto every test VM as met
 
 // requiredRunnerOptions lists manager flags that must be supported by the
 // manager container image for this run, used by the v2 preflight probe.
-func requiredRunnerOptions(customStartup string, vmMeta vmMetadataFilesFlag) []string {
+func requiredRunnerOptions(customStartup string, vmMeta vmMetadataFilesFlag, vmScopes vmScopesFlag) []string {
 	var req []string
 	if customStartup != "" {
 		req = append(req, "custom_startup_script")
 	}
 	if len(vmMeta) > 0 {
 		req = append(req, "vm_metadata_file")
+	}
+	if len(vmScopes) > 0 {
+		req = append(req, "vm_scope")
 	}
 	return req
 }
