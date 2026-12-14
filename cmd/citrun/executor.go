@@ -29,6 +29,11 @@ const (
 
 const hardTimeoutSlack = 10 * time.Minute
 
+// vmMetadataMountDir is where VM metadata source files are bind-mounted
+// (read-only) inside the manager container. Kept outside /curpath (the job
+// dir) so credentials never land in the run dir that gets uploaded/archived.
+const vmMetadataMountDir = "/run/cit-vm-metadata"
+
 type Result struct {
 	Classification, Detail string
 }
@@ -44,9 +49,10 @@ type DockerExecutor struct {
 	// startup script that updates test VMs to the kernel-under-test).
 	CustomStartupScript string
 	// VMMetadataFiles maps metadata keys to host file paths. Each file is
-	// copied into the job dir as <key> (mode 0600) and passed to the manager
-	// via -vm_metadata_file <key>=/curpath/<key>, which stages the content as
-	// instance metadata under <key> on every test VM.
+	// bind-mounted read-only at vmMetadataMountDir/<key> (never copied into
+	// the job dir) and passed to the manager via -vm_metadata_file
+	// <key>=vmMetadataMountDir/<key>, which stages the content as instance
+	// metadata under <key> on every test VM.
 	VMMetadataFiles map[string]string
 }
 
@@ -100,6 +106,13 @@ func buildDockerArgs(d *DockerExecutor, job Job, zone, jobDir string) []string {
 		// manager container opens no listening ports.
 		args = append(args, "--network", "host")
 	}
+	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
+		src := d.VMMetadataFiles[key]
+		if absolute, err := filepath.Abs(src); err == nil {
+			src = absolute
+		}
+		args = append(args, "-v", src+":"+vmMetadataMountDir+"/"+key+":ro,z")
+	}
 	args = append(args,
 		d.Image,
 		"--project", d.Project,
@@ -123,7 +136,7 @@ func buildDockerArgs(d *DockerExecutor, job Job, zone, jobDir string) []string {
 	}
 	// Sorted so generated args are deterministic (tests, job.log diffs).
 	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
-		args = append(args, "-vm_metadata_file", key+"=/curpath/"+key)
+		args = append(args, "-vm_metadata_file", key+"="+vmMetadataMountDir+"/"+key)
 	}
 	args = append(args, job.ManagerArgs...)
 	return args
@@ -307,16 +320,20 @@ func stageStartupScript(path, jobDir string) error {
 	return nil
 }
 
-// stageVMFile copies a VM metadata source file into the job dir under the
-// staged key name, so the manager container can read it at /curpath/<key>.
-// mode is 0600 for credentials.
-func stageVMFile(src, dst string, mode os.FileMode) error {
-	content, err := os.ReadFile(src)
+// prepareVMFile checks that a VM metadata source is a regular file (docker
+// -v would create a missing source as a directory) and removes any copy of
+// it left in the job dir by an older citrun, so a resumed or rerun run dir
+// does not carry the credential into the next upload.
+func prepareVMFile(src, jobDir, key string) error {
+	info, err := os.Stat(src)
 	if err != nil {
-		return fmt.Errorf("read VM metadata file: %w", err)
+		return fmt.Errorf("VM metadata file: %w", err)
 	}
-	if err := os.WriteFile(dst, content, mode); err != nil {
-		return fmt.Errorf("stage VM metadata file: %w", err)
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("VM metadata file %s: not a regular file", src)
+	}
+	if err := os.Remove(filepath.Join(jobDir, key)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove staged VM metadata file: %w", err)
 	}
 	return nil
 }
@@ -347,10 +364,10 @@ func (d *DockerExecutor) Run(ctx context.Context, job Job, zone, jobDir string) 
 		}
 	}
 
-	// Stage VM metadata files (credentials by design) as <key> with mode
-	// 0600; the manager passes the content to test VMs as metadata.
+	// VM metadata files (credentials by design) are bind-mounted read-only by
+	// buildDockerArgs; nothing is written to the job dir.
 	for _, key := range imagetest.SortedVMMetadataKeys(d.VMMetadataFiles) {
-		if err := stageVMFile(d.VMMetadataFiles[key], filepath.Join(jobDir, key), 0o600); err != nil {
+		if err := prepareVMFile(d.VMMetadataFiles[key], jobDir, key); err != nil {
 			return Result{ClassError, err.Error()}
 		}
 	}
