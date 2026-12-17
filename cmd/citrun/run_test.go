@@ -30,8 +30,10 @@ func TestCmdRunTierFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code := cmdRun([]string{"-config", configPath, "-dry-run", "-tier", "nope"}); code != 2 {
-		t.Errorf("unknown tier: code = %d, want 2", code)
+	if code := cmdRun([]string{"-config", configPath, "-dry-run", "-tier", "nope"}); code != 3 {
+		// 2 is reserved for the infra-only verdict (see TestFinalExitCode);
+		// internal errors must not collide with it.
+		t.Errorf("unknown tier: code = %d, want 3", code)
 	}
 	// Default and explicit "all" expand the full matrix without error.
 	for _, tier := range []string{"all", ""} {
@@ -45,6 +47,44 @@ func TestCmdRunTierFlag(t *testing.T) {
 	}
 	if code := cmdRun([]string{"-config", configPath, "-dry-run", "-tier", "1"}); code != 0 {
 		t.Errorf("tier 1: code = %d, want 0", code)
+	}
+}
+
+// Exit-code contract for `citrun run` and `citrun rerun-failed`, consumed by
+// the GCE pipeline via the status.txt marker: 0 = all jobs passed (quarantined
+// jobs do not fail the run); 1 = at least one real test failure; 2 = only
+// infrastructure failures, no real test failures (the pipeline reports this
+// as UNSTABLE instead of FAILURE); 3 = citrun internal error (bad config,
+// scheduler failure, usage). Code 2 is reserved for the infra-only verdict
+// and must never be returned for an internal error.
+func TestFinalExitCode(t *testing.T) {
+	mk := func(status JobStatus) *RunState {
+		st := NewRunState("r", time.Now(), []Job{{ID: "j"}})
+		st.Jobs["j"].Status = status
+		return st
+	}
+	both := func() *RunState {
+		st := NewRunState("r", time.Now(), []Job{{ID: "infra"}, {ID: "real"}})
+		st.Jobs["infra"].Status = StatusFailedInfra
+		st.Jobs["real"].Status = StatusFailedReal
+		return st
+	}
+	cases := []struct {
+		name string
+		st   func() *RunState
+		want int
+	}{
+		{"all passed", func() *RunState { return mk(StatusPassed) }, 0},
+		{"quarantined does not fail the run", func() *RunState { return mk(StatusQuarantined) }, 0},
+		{"infra-only failures", func() *RunState { return mk(StatusFailedInfra) }, 2},
+		{"real failures", func() *RunState { return mk(StatusFailedReal) }, 1},
+		{"real failure outranks infra", both, 1},
+		{"no jobs", func() *RunState { return NewRunState("r", time.Now(), nil) }, 0},
+	}
+	for _, c := range cases {
+		if got := finalExitCode(c.st()); got != c.want {
+			t.Errorf("%s: finalExitCode = %d, want %d", c.name, got, c.want)
+		}
 	}
 }
 

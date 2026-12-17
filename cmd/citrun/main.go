@@ -9,7 +9,7 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		usage()
-		os.Exit(2)
+		os.Exit(3)
 	}
 	switch os.Args[1] {
 	case "run":
@@ -25,7 +25,7 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand %q\n", os.Args[1])
 		usage()
-		os.Exit(2)
+		os.Exit(3)
 	}
 }
 
