@@ -134,18 +134,18 @@ func cmdResume(args []string, onlyFailed bool) int {
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		log.Print("usage: citrun resume|rerun-failed [--refresh-config] [--dry-run] <run-dir>")
-		return 2
+		return 3
 	}
 	dir := fs.Arg(0)
 	st, err := LoadState(dir)
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	cfg, err := LoadConfig(filepath.Join(dir, "citrun.yaml"))
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	if *dryRun {
 		if *refresh {
@@ -158,12 +158,12 @@ func cmdResume(args []string, onlyFailed bool) int {
 	if cfg.SchemaVersion == 2 {
 		if st.Plan == nil {
 			log.Print("v2 run is missing frozen plan metadata")
-			return 2
+			return 3
 		}
 		pending := pendingV2Jobs(st, onlyFailed)
 		if err := checkPlanArguments(context.Background(), cfg.DockerImage, pending, ProbeManagerCapabilities, requiredRunnerOptions(*customStartup, vmMetadata, vmScopes)...); err != nil {
 			log.Print(err)
-			return 2
+			return 3
 		}
 	}
 	ex := newDockerExecutor(cfg.Project, st.RunID, cfg.DockerImage, *customStartup, vmMetadata, vmScopes)
@@ -171,7 +171,7 @@ func cmdResume(args []string, onlyFailed bool) int {
 		n, backup, err := refreshRunConfig(dir, st, cfg)
 		if err != nil {
 			log.Printf("config refresh failed: %v", err)
-			return 2
+			return 3
 		}
 		log.Printf("refreshed %d queued/failed jobs; state backup: %s", n, backup)
 	}
@@ -180,7 +180,7 @@ func cmdResume(args []string, onlyFailed bool) int {
 	log.Printf("requeued %d jobs", n)
 	if err := SaveState(dir, st); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	return executeRun(cfg, st, dir, *customStartup, vmMetadata, vmScopes)
 }

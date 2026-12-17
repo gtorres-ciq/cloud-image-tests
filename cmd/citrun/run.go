@@ -45,11 +45,11 @@ func cmdRun(args []string) int {
 	cfg, err := LoadConfig(*configPath)
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	if rotation.Provided && cfg.SchemaVersion != 2 {
 		log.Print("rotation-index requires schema_version 2")
-		return 2
+		return 3
 	}
 	if *tier != "all" && *tier != "" {
 		if _, ok := cfg.Tiers[*tier]; !ok {
@@ -59,7 +59,7 @@ func cmdRun(args []string) int {
 			}
 			sort.Strings(names)
 			log.Printf("unknown tier %q (configured tiers: %s)", *tier, strings.Join(names, ", "))
-			return 2
+			return 3
 		}
 	}
 	filter := JobFilter{Configs: splitGlobs(*configs), Images: splitGlobs(*images),
@@ -78,11 +78,11 @@ func cmdRun(args []string) int {
 	jobs, err := ExpandJobs(cfg, filter)
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	if err := validatePlaceable(cfg, jobs); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	fullJobCount := len(jobs)
 	partial := len(filter.Configs)+len(filter.Images)+len(filter.Shapes)+len(filter.Suites) > 0 || (filter.Tier != "" && filter.Tier != "all")
@@ -90,7 +90,7 @@ func cmdRun(args []string) int {
 		full, err := ExpandV2(cfg, JobFilter{}, *filter.RotationIndex)
 		if err != nil {
 			log.Print(err)
-			return 2
+			return 3
 		}
 		fullJobCount = len(full)
 		log.Printf("v2 rotation_index=%d selected=%d/%d partial=%t", *filter.RotationIndex, len(jobs), fullJobCount, partial)
@@ -104,7 +104,7 @@ func cmdRun(args []string) int {
 			partial := len(filter.Configs)+len(filter.Images)+len(filter.Shapes)+len(filter.Suites) > 0 || (filter.Tier != "" && filter.Tier != "all")
 			if err := WriteV2Plan(os.Stdout, jobs, *filter.RotationIndex, partial); err != nil {
 				log.Print(err)
-				return 2
+				return 3
 			}
 		}
 		printPlan(jobs)
@@ -117,19 +117,19 @@ func cmdRun(args []string) int {
 	}
 	if err := runDirFresh(dir); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	if cfg.SchemaVersion == 2 {
 		jobs, err = PrepareV2(context.Background(), cfg.DockerImage, jobs, ProbeManagerCapabilities, &googleImageResolver{}, requiredRunnerOptions(*customStartup, vmMetadata, vmScopes)...)
 		if err != nil {
 			log.Printf("v2 preflight: %v", err)
-			return 2
+			return 3
 		}
 	}
 
 	if err := os.MkdirAll(filepath.Join(dir, "jobs"), 0o755); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	raw := cfg.SourceYAML
 	if cfg.SchemaVersion != 2 {
@@ -137,11 +137,11 @@ func cmdRun(args []string) int {
 	}
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	if err := os.WriteFile(filepath.Join(dir, "citrun.yaml"), raw, 0o644); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 
 	runID := filepath.Base(dir)
@@ -154,12 +154,12 @@ func cmdRun(args []string) int {
 		st.Plan = &PlanMetadata{SchemaVersion: 2, RotationIndex: *filter.RotationIndex, CreatedAt: st.Started, SourceConfig: string(raw), Filters: filter, Partial: partial, FullJobCount: fullJobCount, SelectedJobCount: len(jobs)}
 		if err := SavePlan(dir, ResolvedPlan{Metadata: *st.Plan, Jobs: jobs}); err != nil {
 			log.Print(err)
-			return 2
+			return 3
 		}
 	}
 	if err := SaveState(dir, st); err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	code := executeRun(cfg, st, dir, *customStartup, vmMetadata, vmScopes)
 	return code
@@ -214,12 +214,12 @@ func executeRun(cfg *Config, st *RunState, dir, customStartup string, vmMetadata
 	signal.Stop(sig)
 	if err != nil {
 		log.Printf("scheduler: %v", err)
-		return 2
+		return 3
 	}
 	final, err := LoadState(dir)
 	if err != nil {
 		log.Print(err)
-		return 2
+		return 3
 	}
 	md, _ := BuildReport(final, dir, 15)
 	fmt.Println(md)
@@ -227,10 +227,42 @@ func executeRun(cfg *Config, st *RunState, dir, customStartup string, vmMetadata
 	if err := writeReportFiles(dir, final, 15); err != nil {
 		log.Printf("WARN: write report files: %v", err)
 	}
+	// Exit-code contract for `citrun run` and `citrun rerun-failed`, consumed
+	// by the GCE pipeline via the status.txt marker: 0 = all jobs passed
+	// (quarantined jobs do not fail the run); 1 = at least one real test
+	// failure; 2 = only infrastructure failures, no real test failures (the
+	// pipeline reports this as UNSTABLE instead of FAILURE); 3 = citrun
+	// internal error (bad config, scheduler failure, usage). Code 2 is
+	// reserved for the infra-only verdict and must never be returned for an
+	// internal error. flag.ExitOnError paths (bad flag, -h) exit 2 via the
+	// flag package; the pipeline always passes fixed flags, so that path is
+	// not marker-relevant.
+	code := finalExitCode(final)
+	switch code {
+	case 1:
+		fmt.Println("citrun exit 1: real test failures")
+	case 2:
+		fmt.Println("citrun exit 2: infra-only failures, no real test failures")
+	}
+	return code
+}
+
+// finalExitCode maps terminal job states to the process exit code: 1 if any
+// job failed a real test, else 2 if any job failed on infrastructure (the
+// pipeline reports that as UNSTABLE), else 0. A real failure outranks an
+// infra failure so a mixed run is still red.
+func finalExitCode(final *RunState) int {
+	infra := false
 	for _, rec := range final.Jobs {
-		if rec.Status == StatusFailedReal || rec.Status == StatusFailedInfra {
+		switch rec.Status {
+		case StatusFailedReal:
 			return 1
+		case StatusFailedInfra:
+			infra = true
 		}
+	}
+	if infra {
+		return 2
 	}
 	return 0
 }
