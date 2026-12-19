@@ -158,7 +158,7 @@ func writeRealFailures(md *strings.Builder, st *RunState, runDir string) {
 		if detail == "" {
 			detail = "(no junit failure message found)"
 		}
-		fmt.Fprintf(md, "- %s: **%s** — %s ([JUnit](jobs/%s/junit.xml))\n", jobLink(rec.Job), markdownCell(strings.Join(names, ", ")), failureSummary(detail), id)
+		fmt.Fprintf(md, "- %s: **%s** - %s ([JUnit](jobs/%s/junit.xml))\n", jobLink(rec.Job), markdownCell(strings.Join(names, ", ")), failureSummary(detail), id)
 		switch {
 		case len(names) > 1:
 			fmt.Fprintf(md, "    (%d failed tests)\n", len(names))

@@ -148,6 +148,38 @@ func TestStockoutCompletedSweepLimitAndResume(t *testing.T) {
 	}
 }
 
+// TestStockoutCooldownCap: the inter-sweep wait doubles from cooldown_base
+// but clamps at cooldown_max instead of growing unbounded (round 7 used to
+// wait over two hours at the 120s default base).
+func TestStockoutCooldownCap(t *testing.T) {
+	cfgYAML := schedConfig + `
+retries:
+  stockout: 9
+  cooldown_base: 5s
+  cooldown_max: 20s
+`
+	j := job("j", 16)
+	j.Zones = []string{"r1-a", "r2-a"}
+	s, _, clk, st := schedFixture(t, cfgYAML, []Job{j})
+	want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 20 * time.Second, 20 * time.Second, 20 * time.Second}
+	for round, w := range want {
+		for n := 0; n < 2; n++ {
+			z := s.pickZone(j, avoidZone(st.Jobs[j.ID]))
+			if z == "" {
+				t.Fatalf("round %d attempt %d blocked", round+1, n)
+			}
+			completeAttempt(s, j, z, ClassStockout)
+		}
+		if st.Jobs[j.ID].Status != StatusQueued {
+			t.Fatalf("round %d: status %s", round+1, st.Jobs[j.ID].Status)
+		}
+		if d := st.Cooldowns["stockout|"+j.ID].Sub(clk.Now()); d != w {
+			t.Fatalf("round %d cooldown = %v, want %v", round+1, d, w)
+		}
+		clk.Advance(w + time.Second)
+	}
+}
+
 // TestStockoutRetryConfigOverride: the retries block caps sweeps and sets
 // the cooldown, overriding the built-in defaults (4 sweeps, 120s base).
 func TestStockoutRetryConfigOverride(t *testing.T) {

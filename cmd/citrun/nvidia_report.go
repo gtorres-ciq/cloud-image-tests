@@ -146,7 +146,7 @@ func writeNVIDIAOverview(b *strings.Builder, st *RunState, runDir string) {
 		return
 	}
 	fmt.Fprintf(b, "%d selected; %d passed jobs; %d blocked with no current guest evidence; %d with confirmed version matches and successful smoke coverage.\n\n", len(jobs), passed, blocked, confirmed)
-	fmt.Fprint(b, "| Job | Kernel | GPU / driver | Module: installed → loaded | Version check | Outcome |\n|---|---|---|---|---|---|\n")
+	fmt.Fprint(b, "| Job | Kernel | GPU / driver | Module: installed -> loaded | Version check | Outcome |\n|---|---|---|---|---|---|\n")
 	for _, rec := range jobs {
 		e := nvidiaEvidence(runDir, rec.Job.ID, rec)
 		outcome := string(rec.Status)

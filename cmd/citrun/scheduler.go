@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"sort"
@@ -257,7 +258,35 @@ func (s *Scheduler) recordStockout(rec *JobRecord, zone string) {
 		rec.Status = StatusFailedInfra
 		return
 	}
-	s.st.Cooldowns["stockout|"+rec.Job.ID] = s.clock.Now().Add(time.Duration(s.cfg.Retries.CooldownBase) * time.Duration(1<<(rec.StockoutRounds-1)))
+	s.st.Cooldowns["stockout|"+rec.Job.ID] = s.clock.Now().Add(backoffDelay(s.cfg.Retries, rec.StockoutRounds))
+}
+
+// backoffDelay returns the cooldown after the hit-th completed sweep (or the
+// hit-th consecutive quota failure in a region): cooldown_base doubling per
+// hit, clamped at cooldown_max so late retries stay close to the cap instead
+// of growing to hours.
+func backoffDelay(r Retries, hit int) time.Duration {
+	base := time.Duration(r.CooldownBase)
+	max := time.Duration(r.CooldownMax)
+	if max < base {
+		// Covers an unset max (hand-built configs) the way LoadConfig does;
+		// 32x could itself overflow for an absurd base, so floor at base.
+		if max = 32 * base; max < base {
+			max = base
+		}
+	}
+	if hit < 1 {
+		hit = 1
+	}
+	// Saturate before base<<(hit-1) could overflow a duration; the clamp
+	// below bounds the result for every realistic hit count anyway.
+	if shift := hit - 1; shift+bits.Len64(uint64(base)) > 63 {
+		return max
+	}
+	if d := base << (hit - 1); d <= max {
+		return d
+	}
+	return max
 }
 
 func (s *Scheduler) charge(job Job, region string, sign int) {
@@ -402,12 +431,9 @@ func (s *Scheduler) bumpCooldown(series, region string) {
 		return
 	}
 	s.cooldownHits[key]++
-	hits := s.cooldownHits[key]
-	if hits > 6 {
-		hits = 6 // cap backoff at 120s * 2^5 = 64m; counter keeps counting, delay doesn't
-	}
-	d := time.Duration(s.cfg.Retries.CooldownBase) * (1 << (hits - 1))
-	s.st.Cooldowns[key] = s.clock.Now().Add(d)
+	// Doubling per consecutive hit, clamped at cooldown_max (default 64m at
+	// the 120s base); the counter keeps counting, the delay does not grow.
+	s.st.Cooldowns[key] = s.clock.Now().Add(backoffDelay(s.cfg.Retries, s.cooldownHits[key]))
 }
 
 func (s *Scheduler) Run(admitCtx, jobCtx context.Context) error {

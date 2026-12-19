@@ -70,7 +70,7 @@ func failureSummary(detail string) string {
 	}
 	r := []rune(summary)
 	if len(r) > 220 {
-		summary = string(r[:220]) + "…"
+		summary = string(r[:220]) + "..."
 	}
 	return markdownCell(summary)
 }
@@ -80,9 +80,10 @@ var quotaMetricPattern = regexp.MustCompile(`(?i)Quota ['"]([^'"]+)['"]`)
 func writeGroupedInfraFailures(md *strings.Builder, st *RunState) {
 	fmt.Fprint(md, "## Infra Failures\n\n")
 	type group struct {
-		cause   string
-		details map[string]bool
-		jobs    []Job
+		cause    string
+		stockout bool
+		details  map[string]bool
+		jobs     []*JobRecord
 	}
 	groups := map[string]*group{}
 	for _, id := range st.Order {
@@ -98,19 +99,34 @@ func writeGroupedInfraFailures(md *strings.Builder, st *RunState) {
 		if cause == "" {
 			cause = "unknown infrastructure error"
 		}
+		family := strings.ToUpper(strings.Split(rec.Job.Shape, "-")[0])
+		if cause == ClassStockout {
+			// A stockout is fleet-wide by the time the job fails: the sweep
+			// covered every eligible zone of the shape's zone set, and the
+			// last attempt's region is just wherever the sweep happened to
+			// end. Group by family; per-job lines carry the sweep evidence.
+			key := cause + "/" + family
+			g := groups[key]
+			if g == nil {
+				g = &group{cause: cause + " / " + family, stockout: true, details: map[string]bool{}}
+				groups[key] = g
+			}
+			g.details[strings.Join(strings.Fields(a.Detail), " ")] = true
+			g.jobs = append(g.jobs, rec)
+			continue
+		}
 		region := zoneRegion(a.Zone)
 		if region == "" {
 			region = "unknown region"
 		}
-		family := strings.ToUpper(strings.Split(rec.Job.Shape, "-")[0])
 		metric := ""
 		if m := quotaMetricPattern.FindStringSubmatch(a.Detail); len(m) > 1 {
 			metric = m[1]
 		}
 		// Unknown quota/infra causes retain their distinct diagnostics instead of
-		// collapsing unrelated errors. Stockouts aggregate across zones in a region.
+		// collapsing unrelated errors. Quota aggregates by region and metric.
 		key := cause + "/" + family + "/" + region + "/" + metric
-		if metric == "" && cause != ClassStockout {
+		if metric == "" {
 			key += "/" + a.Detail
 		}
 		g := groups[key]
@@ -122,7 +138,7 @@ func writeGroupedInfraFailures(md *strings.Builder, st *RunState) {
 			groups[key] = g
 		}
 		g.details[strings.Join(strings.Fields(a.Detail), " ")] = true
-		g.jobs = append(g.jobs, rec.Job)
+		g.jobs = append(g.jobs, rec)
 	}
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -134,7 +150,7 @@ func writeGroupedInfraFailures(md *strings.Builder, st *RunState) {
 	}
 	for _, k := range keys {
 		g := groups[k]
-		fmt.Fprintf(md, "- **%s — %d jobs**\n", markdownCell(g.cause), len(g.jobs))
+		fmt.Fprintf(md, "- **%s - %d jobs**\n", markdownCell(g.cause), len(g.jobs))
 		details := make([]string, 0, len(g.details))
 		for detail := range g.details {
 			if detail != "" {
@@ -145,11 +161,37 @@ func writeGroupedInfraFailures(md *strings.Builder, st *RunState) {
 		for _, detail := range details {
 			fmt.Fprintf(md, "  - %s\n", markdownCell(detail))
 		}
-		for _, j := range g.jobs {
-			fmt.Fprintf(md, "  - %s\n", jobLink(j))
+		for _, rec := range g.jobs {
+			fmt.Fprintf(md, "  - %s\n", jobLink(rec.Job))
+			if g.stockout {
+				fmt.Fprintf(md, "    %s\n", markdownCell(stockoutCoverage(rec)))
+			}
 		}
 	}
 	fmt.Fprintln(md)
+}
+
+// stockoutCoverage summarizes a stockout job's zone sweep from recorded
+// attempts: completed sweeps, distinct zones tried versus configured, and the
+// configured zones no sweep ever reached (excluded by placement - typically a
+// regional CPU budget that cannot fit the job).
+func stockoutCoverage(rec *JobRecord) string {
+	distinct := map[string]bool{}
+	for _, a := range rec.Attempts {
+		distinct[a.Zone] = true
+	}
+	var untried []string
+	for _, z := range rec.Job.Zones {
+		if !distinct[z] {
+			untried = append(untried, z)
+		}
+	}
+	s := fmt.Sprintf("%d completed sweeps across %d of %d configured zones (%d attempts)",
+		rec.StockoutRounds, len(distinct), len(rec.Job.Zones), len(rec.Attempts))
+	if len(untried) > 0 {
+		s += "; zones never attempted: " + strings.Join(untried, ", ")
+	}
+	return s
 }
 
 func writeRetryCategory(md *strings.Builder, st *RunState, testRetries bool) {

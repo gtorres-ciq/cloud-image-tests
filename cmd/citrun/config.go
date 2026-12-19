@@ -136,6 +136,7 @@ type Retries struct {
 	Error        int      `yaml:"error"`
 	Failure      int      `yaml:"failure"`
 	CooldownBase Duration `yaml:"cooldown_base"`
+	CooldownMax  Duration `yaml:"cooldown_max"`
 }
 
 type Config struct {
@@ -254,6 +255,12 @@ func LoadConfig(path string) (*Config, error) {
 	if cfg.Retries.CooldownBase == 0 {
 		cfg.Retries.CooldownBase = Duration(defaultCooldownBase)
 	}
+	// The backoff doubles per completed sweep/hit; without a configured cap it
+	// is clamped at 32x the base (64m at the default 120s), matching the
+	// historical quota-cooldown ceiling.
+	if cfg.Retries.CooldownMax == 0 {
+		cfg.Retries.CooldownMax = Duration(32 * time.Duration(cfg.Retries.CooldownBase))
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -298,6 +305,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Retries.CooldownBase <= 0 {
 		return fmt.Errorf("retries.cooldown_base must be > 0, got %v", c.Retries.CooldownBase)
+	}
+	if c.Retries.CooldownMax < c.Retries.CooldownBase {
+		return fmt.Errorf("retries.cooldown_max must be >= cooldown_base, got %v < %v", c.Retries.CooldownMax, c.Retries.CooldownBase)
 	}
 	if c.SafetyFactor <= 0 || c.SafetyFactor > 1 || (c.SchemaVersion == 2 && math.IsNaN(c.SafetyFactor)) {
 		return fmt.Errorf("safety_factor must be in (0,1], got %v", c.SafetyFactor)

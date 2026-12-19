@@ -211,8 +211,11 @@ zones in the same region. Other shapes and jobs remain schedulable. Zones
 that cannot fit the job's configured CPU budgets are excluded from the
 sweep; temporarily busy regions are not counted as failed.
 
-Only after every eligible zone has failed does the job wait: 2 minutes,
-then 4, then 8 between sweeps. Four exhausted sweeps mark it `failed_infra`.
+Only after every eligible zone has failed does the job wait: the cooldown
+doubles per completed sweep from `retries.cooldown_base` (2 minutes, then 4,
+then 8 at the default base), clamped at `retries.cooldown_max` (64m by
+default). Exhausted sweeps mark it `failed_infra` at the configured
+`retries.stockout` cap.
 The failed zones, completed sweep count, and cooldown survive interruption.
 Explicitly resuming a `failed_infra` job starts fresh sweeps and preserves
 its attempt history. Cooldowns appear in status as `stockout|<job-id>`.

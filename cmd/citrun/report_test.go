@@ -92,6 +92,51 @@ func TestBuildReport(t *testing.T) {
 	}
 }
 
+// TestReportStockoutSweepCoverage: stockout groups drop the misleading
+// last-attempt region and state, per job, how much of the configured zone set
+// the sweeps actually covered - the evidence that a sweep visited every
+// eligible zone (and which zones placement never allowed).
+func TestReportStockoutSweepCoverage(t *testing.T) {
+	st, dir := reportFixture(t)
+	rec := st.Jobs["infra_1"]
+	rec.Job.Zones = []string{"us-east1-b", "us-east1-c", "us-east1-d", "us-east5-a"}
+	rec.StockoutRounds = 2
+	rec.Attempts = []Attempt{
+		{Zone: "us-east1-b", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+		{Zone: "us-east1-c", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+		{Zone: "us-east1-d", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+		{Zone: "us-east1-b", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+		{Zone: "us-east1-c", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+		{Zone: "us-east1-d", Result: ClassStockout, Detail: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+	}
+	md, _ := BuildReport(st, dir, 5)
+	for _, want := range []string{
+		"stockout / SHP - 1 jobs",
+		"2 completed sweeps across 3 of 4 configured zones (6 attempts)",
+		"zones never attempted: us-east5-a",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in report:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "stockout / SHP / ") {
+		t.Error("stockout group must not carry a single-region label")
+	}
+}
+
+// TestReportASCIIOnly: the report travels through Jenkins text/plain artifact
+// views and consoles that assume a single-byte charset; non-ASCII bytes render
+// as mojibake there. Generated output stays ASCII.
+func TestReportASCIIOnly(t *testing.T) {
+	st, dir := reportFixture(t)
+	md, _ := BuildReport(st, dir, 5)
+	for i, r := range md {
+		if r >= 0x7F {
+			t.Errorf("non-ASCII rune %q at offset %d:\n%s", r, i, md)
+		}
+	}
+}
+
 func TestWriteReportFiles(t *testing.T) {
 	st, dir := reportFixture(t)
 	if err := writeReportFiles(dir, st, 5); err != nil {

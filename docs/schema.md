@@ -156,10 +156,13 @@ retries:
   error: 2           # unclassified errors
   failure: 0         # retries after a real test failure
   cooldown_base: 120s
+  cooldown_max: 64m  # backoff ceiling (default: 32x cooldown_base)
 ```
 
 Defaults: `stockout` 4, `quota` 4, `timeout` 2, `infra` 3, `error` 2,
-`failure` 0, `cooldown_base` 120s. Validation: every cap ≥ 1, `cooldown_base` > 0.
+`failure` 0, `cooldown_base` 120s, `cooldown_max` 32x `cooldown_base` (64m at
+the default base). Validation: every cap ≥ 1, `cooldown_base` > 0,
+`cooldown_max` ≥ `cooldown_base`.
 
 Semantics worth knowing:
 
@@ -169,10 +172,12 @@ Semantics worth knowing:
   yet blacklisted this round) has stocked out. Only completed sweeps
   increment the counter — a job with 10 zones can try ~40 zones over 4 sweeps
   before failing.
-- **Backoff is exponential in completed sweeps**: `cooldown_base * 2^(n-1)`
-  before sweep n+1 (2m, 4m, 8m at the default base). The same base drives the
-  quota cooldown, which additionally doubles per consecutive hit per region
-  and is clamped at 64m.
+- **Backoff is exponential in completed sweeps, clamped**: `cooldown_base *
+  2^(n-1)` before sweep n+1 (2m, 4m, 8m at the default base), never exceeding
+  `cooldown_max` (64m at the default base; set `cooldown_base: 5m,
+  cooldown_max: 30m` for longer early waits and a flat late curve). The same
+  base and clamp drive the quota cooldown, which additionally doubles per
+  consecutive hit per region.
 - **`failure` counts retries, not attempts** (unlike the other caps): a job
   that fails is requeued up to `failure` times, so `failure: 1` means two
   total attempts. Failed retries re-admit immediately (no cooldown, no zone
