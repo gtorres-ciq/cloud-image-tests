@@ -113,19 +113,19 @@ func (s *Scheduler) queuedRemaining() int {
 	return n
 }
 
-// budget keys a job needs headroom in for a region: CPUS always, plus its
-// BudgetKey where the region defines it.
+// budget keys a job needs headroom in for a region: exactly one pool per VM
+// family, mirroring GCP quota enforcement. A dedicated-family job charges
+// only its family metric (a region that does not define it cannot host the
+// family — GCP would reject the instance with a C3_CPUS quota error); a
+// shared-pool job (BudgetKey CPUS) charges only the region-wide CPUS.
 func (s *Scheduler) budgetKeys(job Job, region string) []string {
 	if len(job.CPUReservations) > 0 {
 		return explicitBudgetKeys(job)
 	}
-	keys := []string{"CPUS"}
-	if job.BudgetKey != "CPUS" {
-		if _, ok := s.cfg.Budgets.Regions[region][job.BudgetKey]; ok {
-			keys = append(keys, job.BudgetKey)
-		}
+	if job.BudgetKey != "" && job.BudgetKey != "CPUS" {
+		return []string{job.BudgetKey}
 	}
-	return keys
+	return []string{"CPUS"}
 }
 
 func (s *Scheduler) allowed(region, key string) int {
@@ -204,11 +204,9 @@ func (s *Scheduler) pickZone(job Job, avoid string) string {
 			}
 			r := zoneRegion(z)
 			cooling := false
-			quotaKeys := []string{job.BudgetKey}
-			if len(job.CPUReservations) > 0 {
-				quotaKeys = explicitBudgetKeys(job)
-			}
-			for _, key := range quotaKeys {
+			// Quota cooldowns apply to the same pools the job charges
+			// (one pool per family — see budgetKeys).
+			for _, key := range s.budgetKeys(job, r) {
 				if now.Before(s.st.Cooldowns["quota|"+key+"|"+r]) {
 					cooling = true
 					break
@@ -406,11 +404,7 @@ func (s *Scheduler) handleCompletion(c completion) {
 	case ClassStockout:
 		s.recordStockout(rec, c.zone)
 	case ClassQuota:
-		keys := []string{rec.Job.BudgetKey}
-		if len(rec.Job.CPUReservations) > 0 {
-			keys = explicitBudgetKeys(rec.Job)
-		}
-		for _, key := range keys {
+		for _, key := range s.budgetKeys(rec.Job, zoneRegion(c.zone)) {
 			s.bumpCooldown("quota|"+key, zoneRegion(c.zone))
 			s.quotaPenalty[key+"|"+zoneRegion(c.zone)] = s.clock.Now().Add(quotaPenaltyDur)
 		}

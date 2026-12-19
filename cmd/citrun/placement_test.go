@@ -96,9 +96,10 @@ matrix:
 `
 
 // TestExcludedZones: small fits everywhere; fam (30 vCPU, C3_CPUS) fits r1
-// but r2 lacks the C3_CPUS key so only CPUS=20 usable there — excluded and
-// reported as missing; huge (90 vCPU) fits nowhere. Duplicate image jobs of
-// the same shape dedupe to one entry per shape×zone.
+// but r2 does not define the C3_CPUS key — the family cannot run there
+// (limit 0), so r2-a is excluded and reported as missing; huge (90 vCPU)
+// fits nowhere. Duplicate image jobs of the same shape dedupe to one entry
+// per shape×zone.
 func TestExcludedZones(t *testing.T) {
 	cfg, jobs := loadAndExpand(t, excludedZonesConfig, JobFilter{})
 	if err := validatePlaceable(cfg, jobs); err == nil {

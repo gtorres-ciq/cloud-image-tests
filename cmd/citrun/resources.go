@@ -2,35 +2,44 @@ package main
 
 import "sort"
 
-// CPURequirements includes the total CPU quota exactly once and sums each
-// explicit family reservation. Legacy jobs are interpreted by budgetKeys so
-// their historical optional-family semantics remain unchanged.
+// CPURequirements maps each VM family the job reserves to the single GCP
+// quota pool that family draws from. GCP charges exactly one pool per VM:
+// dedicated-pool families (C3_CPUS, N2_CPUS, ...) never touch the region-wide
+// CPUS quota, and shared-pool families (N1/E2/G2, budget key "CPUS") charge
+// only CPUS. Verified live 2026-12-19 in ciq-test-servers: a c3-standard-4
+// raised C3_CPUS usage only (CPUS stayed 0); an e2-standard-4 raised CPUS
+// only (E2_CPUS stayed 0).
 func CPURequirements(job Job) map[string]int {
 	if len(job.CPUReservations) == 0 {
-		m := map[string]int{"CPUS": job.CPUCost}
 		if job.BudgetKey != "" && job.BudgetKey != "CPUS" {
-			m[job.BudgetKey] = job.CPUCost
+			return map[string]int{job.BudgetKey: job.CPUCost}
 		}
-		return m
+		return map[string]int{"CPUS": job.CPUCost}
 	}
-	m := map[string]int{"CPUS": 0}
+	m := map[string]int{}
 	for _, r := range job.CPUReservations {
-		m["CPUS"] += r.CPUs
-		if r.Family != "CPUS" {
+		if r.Family != "" && r.Family != "CPUS" {
 			m[r.Family] += r.CPUs
+		} else {
+			m["CPUS"] += r.CPUs
 		}
 	}
 	return m
 }
 func explicitBudgetKeys(job Job) []string {
-	keys := []string{"CPUS"}
-	for key := range CPURequirements(job) {
+	reqs := CPURequirements(job)
+	keys := make([]string, 0, len(reqs))
+	if _, ok := reqs["CPUS"]; ok {
+		keys = append(keys, "CPUS")
+	}
+	fams := make([]string, 0, len(reqs))
+	for key := range reqs {
 		if key != "CPUS" {
-			keys = append(keys, key)
+			fams = append(fams, key)
 		}
 	}
-	sort.Strings(keys[1:])
-	return keys
+	sort.Strings(fams)
+	return append(keys, fams...)
 }
 func cpuNeed(job Job, key string) int {
 	if len(job.CPUReservations) == 0 {

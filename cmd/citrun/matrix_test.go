@@ -15,7 +15,7 @@ budgets:
   subnetworks: 20
   regions:
     r1: {CPUS: 1000, C3_CPUS: 500}
-    r2: {CPUS: 1000}
+    r2: {CPUS: 1000, C3_CPUS: 500}
 zone_sets:
   main: [r1-a, r1-b, r2-a]
   alt:  [r2-a]

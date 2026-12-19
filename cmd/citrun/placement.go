@@ -7,19 +7,18 @@ import (
 	"strings"
 )
 
-// budgetKeysFor mirrors Scheduler.budgetKeys: CPUS always, plus the job's
-// BudgetKey where the region defines it.
+// budgetKeysFor mirrors Scheduler.budgetKeys: exactly one pool per VM family
+// (GCP semantics) — the job's family key for dedicated families, CPUS for
+// shared-pool jobs. A missing family key in a region means the family cannot
+// run there (limit 0).
 func budgetKeysFor(cfg *Config, job Job, region string) []string {
 	if len(job.CPUReservations) > 0 {
 		return explicitBudgetKeys(job)
 	}
-	keys := []string{"CPUS"}
-	if job.BudgetKey != "CPUS" {
-		if _, ok := cfg.Budgets.Regions[region][job.BudgetKey]; ok {
-			keys = append(keys, job.BudgetKey)
-		}
+	if job.BudgetKey != "" && job.BudgetKey != "CPUS" {
+		return []string{job.BudgetKey}
 	}
-	return keys
+	return []string{"CPUS"}
 }
 
 // regionUsable mirrors Scheduler.allowed's base case (no runtime quota

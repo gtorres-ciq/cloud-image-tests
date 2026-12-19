@@ -17,11 +17,12 @@ func TestRepoQuotaFits(t *testing.T) {
 		t.Fatal(err)
 	}
 	sf := cfg.SafetyFactor
-	// A job is placeable if at least one of its regions has usable headroom in
-	// every budget key (mirrors pickZone's headroom check). Jobs placeable
-	// nowhere would sit queued forever.
+	// A job is placeable if at least one of its regions has usable headroom
+	// in every budget key it charges (one pool per family — mirrors
+	// budgetKeysFor/fitsConfiguredBudget). Jobs placeable nowhere would sit
+	// queued forever.
 	fits := func(j Job, r string) bool {
-		for _, key := range []string{"CPUS", j.BudgetKey} {
+		for _, key := range budgetKeysFor(cfg, j, r) {
 			limit, ok := cfg.Budgets.Regions[r][key]
 			if !ok {
 				return false

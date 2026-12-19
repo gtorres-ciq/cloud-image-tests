@@ -22,10 +22,11 @@ func TestRenderStatusAndTicker(t *testing.T) {
 	st.Jobs["b"].Status = StatusPassed
 	st.Cooldowns["c3|us-central1"] = now.Add(90 * time.Second)
 
-	// europe-west1: CPUS 20, C3_CPUS 10 → usable CPUS 16, C3_CPUS 8. Jobs a/b
-	// (16 vCPU) fit CPUS but not C3_CPUS; europe-west1 zones are excluded for
-	// them (deduped across zones and images). c fits europe-west4 and must
-	// NOT appear — busy-but-feasible zones are never listed.
+	// europe-west1: CPUS 20, C3_CPUS 10 → usable C3_CPUS 8. Jobs a/b are
+	// C3-family (16 vCPU) and charge only C3_CPUS, which does not fit —
+	// europe-west1 zones are excluded for them (deduped across zones and
+	// images). c fits europe-west4 and must NOT appear — busy-but-feasible
+	// zones are never listed.
 	cfg := &Config{SafetyFactor: 0.8, Budgets: Budgets{Regions: map[string]map[string]int{
 		"europe-west1": {"CPUS": 20, "C3_CPUS": 10},
 		"europe-west4": {"CPUS": 100, "C3_CPUS": 100},
@@ -35,9 +36,9 @@ func TestRenderStatusAndTicker(t *testing.T) {
 	for _, want := range []string{
 		"queued 1", "running 1", "passed 1", "europe-west1", "16", "c3|us-central1 90s", "ETA ~",
 		"excluded zones (never budget-feasible; skipped by sweeps):",
-		"c3-standard-4 europe-west1-b: needs 16 vCPU; usable C3_CPUS=8, CPUS=16",
-		"c3-standard-4 europe-west1-c: needs 16 vCPU; usable C3_CPUS=8, CPUS=16",
-		"n1-standard-4 europe-west1-b: needs 16 vCPU; usable C3_CPUS=8, CPUS=16",
+		"c3-standard-4 europe-west1-b: needs 16 vCPU; usable C3_CPUS=8",
+		"c3-standard-4 europe-west1-c: needs 16 vCPU; usable C3_CPUS=8",
+		"n1-standard-4 europe-west1-b: needs 16 vCPU; usable C3_CPUS=8",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("status missing %q:\n%s", want, s)

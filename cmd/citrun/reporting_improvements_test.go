@@ -20,12 +20,18 @@ func TestExplicitReservationDiagnosticsShowActualLimitingFamilies(t *testing.T) 
 	text := err.Error()
 	for _, want := range []string{
 		"us-central1", "C3_CPUS: required=8, configured=6, usable=4 (limiting)",
-		"N2_CPUS: required=2, configured=10, usable=8", "CPUS: required=10, configured=100, usable=80",
+		"N2_CPUS: required=2, configured=10, usable=8",
 		"us-east1", "N2_CPUS: required=2, configured=missing, usable=0 (limiting)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in diagnostics:\n%s", want, text)
 		}
+	}
+	// The job charges only its dedicated family pools — the shared CPUS
+	// line must not appear in its diagnostics ("CPUS:" standalone, not as
+	// the suffix of a family key like C3_CPUS).
+	if strings.Contains(text, ": CPUS: required=") || strings.Contains(text, "; CPUS: required=") {
+		t.Errorf("diagnostics blame the shared CPUS pool:\n%s", text)
 	}
 	st := NewRunState("r", time.Now(), []Job{job})
 	var b strings.Builder

@@ -45,6 +45,14 @@ Region rows must cover every region containing a zone used by any
 conventionally the machine family (`CPUS` plus e.g. `C3_CPUS`, `T2A_CPUS`);
 a shape's `family` must exist in the regions it runs in.
 
+Quota semantics mirror GCP: a VM charges **exactly one** pool per family.
+Dedicated-family shapes (`family: C3_CPUS` etc.) charge only that family
+metric — never the region-wide `CPUS` row; shared-pool shapes
+(`family: CPUS`: N1/E2/G2) charge only `CPUS`. A region that does not
+define a family key cannot host that family (limit 0 — GCP would reject
+the instance with a family quota error), so keep `CPUS` rows sized for
+the shared-pool shapes only.
+
 ## shapes
 
 ```yaml
@@ -59,7 +67,7 @@ shapes:
 |---|---|
 | `arch` | `x86` or `arm64`. |
 | `cpus` | Must be > 0; CPU cost charged against region budgets. |
-| `family` | Budget key this shape consumes. |
+| `family` | Budget key this shape consumes — the only quota pool it charges (GCP charges one pool per VM family). |
 | `zone_set` | Must name a `zone_sets` entry. |
 | `metal` | Marks baremetal (slower boots; target of `*-metal` timeout rules). |
 | `max_parallel` | Optional per-shape concurrency cap (0 = unlimited). |
